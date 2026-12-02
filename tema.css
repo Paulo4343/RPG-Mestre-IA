@@ -1,0 +1,202 @@
+/* 🌸 Tema "noite no santuário": escuro, estilo anime / japonês.
+   Este arquivo é carregado DEPOIS do estilo.css e só muda a aparência.
+   Para voltar ao visual antigo, é só tirar a linha do tema.css no index.html. */
+
+:root, :root:not([data-x]) {
+  color-scheme: dark;
+  /* fundo e texto */
+  --bg: #0c0a18; --fg: #efe9ff; --card: rgba(24, 20, 46, .86); --card-solido: #18142e; --muted: #9b93c4; --line: #2e2856;
+  /* cores de destaque: sakura (rosa), torii (vermelho), ouro e índigo */
+  --sakura: #ff6b9a; --sakura-claro: #ffb3cb; --torii: #e8473c; --ouro: #f3c76e; --indigo: #6c63ff;
+  --acc: var(--sakura); --acc-fg: #1b0b16; --perigo: #ff6b6b; --ok: #5fd3a0;
+  /* fundos das mensagens */
+  --narrador: rgba(33, 27, 64, .88); --jogador: rgba(20, 34, 60, .88); --dado: rgba(40, 32, 18, .9);
+  --sistema: rgba(22, 26, 44, .88); --fala: rgba(48, 22, 50, .88);
+  /* componentes do Sakuga no mesmo tema */
+  --sk-card: #1e1a38; --sk-ink: #f4eefc; --sk-dim: #9b93c4; --sk-soft: rgba(255, 107, 154, .45);
+  --sk-pri: var(--sakura); --sk-pri-ink: #1b0b16; --sk-acc: var(--ouro); --sk-track: #2e2856;
+  --fonte: "M PLUS Rounded 1c", "Zen Maru Gothic", system-ui, "Segoe UI", sans-serif;
+  --fonte-titulo: "Dela Gothic One", "M PLUS Rounded 1c", system-ui, sans-serif;
+}
+
+/* ---------- Fundo: céu noturno, lua e ondas (seigaiha) ---------- */
+html { background: var(--bg); }
+body {
+  font-family: var(--fonte); color: var(--fg); background: transparent; position: relative;
+  max-width: 1280px;
+}
+body::before { /* céu + lua */
+  content: ""; position: fixed; inset: 0; z-index: -2; pointer-events: none;
+  background:
+    radial-gradient(circle at 88% 9%, rgba(255, 236, 200, .95) 0 34px, rgba(255, 214, 160, .35) 36px, rgba(255, 180, 140, .08) 90px, transparent 160px),
+    radial-gradient(ellipse at 15% -10%, rgba(108, 99, 255, .28), transparent 55%),
+    radial-gradient(ellipse at 100% 100%, rgba(255, 107, 154, .16), transparent 50%),
+    linear-gradient(180deg, #0b0918 0%, #120e26 55%, #160f2a 100%);
+}
+body::after { /* ondas seigaiha só na parte de baixo */
+  content: ""; position: fixed; left: 0; right: 0; bottom: 0; height: 45vh; z-index: -1; pointer-events: none; opacity: .55;
+  --a: transparent; --b: rgba(140, 120, 255, .07);
+  background-image:
+    radial-gradient(circle at 100% 150%, var(--a) 24%, var(--b) 24%, var(--b) 28%, var(--a) 28%, var(--a) 36%, var(--b) 36%, var(--b) 40%, transparent 40%, transparent),
+    radial-gradient(circle at 0 150%, var(--a) 24%, var(--b) 24%, var(--b) 28%, var(--a) 28%, var(--a) 36%, var(--b) 36%, var(--b) 40%, transparent 40%, transparent),
+    radial-gradient(circle at 50% 100%, var(--b) 10%, var(--a) 10%, var(--a) 23%, var(--b) 23%, var(--b) 30%, var(--a) 30%, var(--a) 43%, var(--b) 43%, var(--b) 50%, var(--a) 50%, var(--a) 63%, var(--b) 63%, var(--b) 71%, transparent 71%, transparent),
+    radial-gradient(circle at 100% 50%, var(--b) 5%, var(--a) 5%, var(--a) 15%, var(--b) 15%, var(--b) 20%, var(--a) 20%, var(--a) 29%, var(--b) 29%, var(--b) 34%, var(--a) 34%, var(--a) 44%, var(--b) 44%, var(--b) 49%, transparent 49%, transparent),
+    radial-gradient(circle at 0 50%, var(--b) 5%, var(--a) 5%, var(--a) 15%, var(--b) 15%, var(--b) 20%, var(--a) 20%, var(--a) 29%, var(--b) 29%, var(--b) 34%, var(--a) 34%, var(--a) 44%, var(--b) 44%, var(--b) 49%, transparent 49%, transparent);
+  background-size: 100px 50px;
+  -webkit-mask-image: linear-gradient(transparent, #000 70%); mask-image: linear-gradient(transparent, #000 70%);
+}
+
+/* Pétalas de sakura caindo (bem de leve) */
+.sakura { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
+.sakura i {
+  position: absolute; top: -20px; width: 12px; height: 9px; border-radius: 12px 1px 12px 1px; opacity: .55;
+  background: linear-gradient(135deg, #ffd0de, var(--sakura));
+  animation: cair 16s linear infinite;
+}
+.sakura i:nth-child(1) { left: 6%;  animation-duration: 17s; animation-delay: -2s; }
+.sakura i:nth-child(2) { left: 18%; animation-duration: 22s; animation-delay: -9s; transform: scale(.7); }
+.sakura i:nth-child(3) { left: 33%; animation-duration: 19s; animation-delay: -5s; }
+.sakura i:nth-child(4) { left: 49%; animation-duration: 25s; animation-delay: -14s; transform: scale(.6); }
+.sakura i:nth-child(5) { left: 63%; animation-duration: 18s; animation-delay: -7s; }
+.sakura i:nth-child(6) { left: 77%; animation-duration: 23s; animation-delay: -12s; transform: scale(.8); }
+.sakura i:nth-child(7) { left: 90%; animation-duration: 20s; animation-delay: -3s; }
+.sakura i:nth-child(8) { left: 41%; animation-duration: 28s; animation-delay: -20s; transform: scale(.5); }
+@keyframes cair {
+  0% { transform: translate(0, -20px) rotate(0deg); }
+  25% { transform: translate(40px, 25vh) rotate(90deg); }
+  50% { transform: translate(-20px, 50vh) rotate(200deg); }
+  75% { transform: translate(50px, 75vh) rotate(290deg); }
+  100% { transform: translate(0, 105vh) rotate(380deg); }
+}
+@media (prefers-reduced-motion: reduce) { .sakura { display: none; } }
+main#app, header.topo, .aviso { position: relative; z-index: 1; }
+
+/* ---------- Títulos ---------- */
+h1, h2, h3, .titulo-mundo { font-family: var(--fonte-titulo); font-weight: 400; letter-spacing: .02em; }
+h1 {
+  font-size: 1.55rem;
+  background: linear-gradient(90deg, var(--sakura-claro), var(--sakura) 45%, var(--ouro));
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 2px 10px rgba(255, 107, 154, .35));
+}
+h1::after { /* "contador de histórias" em japonês */
+  content: "語り部 · AI GAME MASTER"; display: block; font-family: var(--fonte); font-size: .62rem; font-weight: 700;
+  letter-spacing: .35em; color: var(--muted); -webkit-text-fill-color: var(--muted); margin-top: 2px;
+}
+h2 { font-size: 1.35rem; color: var(--fg); }
+h2::before { content: "◆ "; color: var(--sakura); font-size: .8em; }
+h3 { color: #fff; }
+h4 { color: var(--ouro); font-weight: 800; letter-spacing: .03em; }
+
+/* ---------- Topo ---------- */
+.topo { padding: 10px 4px 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.pilula { background: rgba(255, 255, 255, .04); border-color: var(--line); font-weight: 600; }
+.aviso { color: var(--muted); }
+
+/* ---------- Cartões (com cantinho decorado) ---------- */
+.card {
+  position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .04);
+  backdrop-filter: blur(6px);
+}
+.card::before { /* cantinho rosa no alto à esquerda */
+  content: ""; position: absolute; top: -1px; left: -1px; width: 26px; height: 26px; pointer-events: none;
+  border-top: 2px solid var(--sakura); border-left: 2px solid var(--sakura); border-top-left-radius: 14px; opacity: .85;
+}
+.card.mundo:hover { box-shadow: 0 14px 34px rgba(255, 107, 154, .18), 0 0 0 1px rgba(255, 107, 154, .35); }
+.ficha.ativa { border-color: var(--sakura); box-shadow: 0 0 0 1px var(--sakura) inset, 0 0 22px rgba(255, 107, 154, .25); }
+.ficha-topo img { border-radius: 10px; border: 2px solid var(--line); }
+.ficha.ativa .ficha-topo img { border-color: var(--sakura); }
+
+/* ---------- Botões ---------- */
+button {
+  font-family: var(--fonte); font-weight: 700; border-radius: 10px; border: 1px solid transparent;
+  background: linear-gradient(135deg, var(--sakura), #e2477f); color: #fff;
+  box-shadow: 0 3px 0 #9c2a55, 0 6px 16px rgba(255, 107, 154, .25);
+  transition: transform .08s, box-shadow .15s, filter .15s;
+}
+button:hover:not(:disabled) { filter: brightness(1.1); transform: translateY(-1px); }
+button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #9c2a55; }
+button.aba, button.ia, button.perigo, button.mini.aba {
+  background: rgba(255, 255, 255, .03); box-shadow: none; font-weight: 600;
+}
+button.aba { color: var(--fg); border-color: var(--line); }
+button.aba:hover:not(:disabled) { border-color: var(--sakura); color: var(--sakura-claro); }
+button.aba.ativa {
+  background: linear-gradient(135deg, rgba(255, 107, 154, .22), rgba(108, 99, 255, .22)); color: #fff;
+  border-color: var(--sakura); box-shadow: 0 0 14px rgba(255, 107, 154, .3), inset 0 -2px 0 var(--sakura);
+}
+button.ia { color: var(--ouro); border-color: rgba(243, 199, 110, .45); }
+button.ia:hover:not(:disabled) { background: rgba(243, 199, 110, .1); }
+button.perigo { color: var(--perigo); border-color: rgba(255, 107, 107, .5); }
+button.grande { font-family: var(--fonte-titulo); font-weight: 400; letter-spacing: .04em; }
+/* Botõezinhos em cima das imagens e mensagens ficam discretos */
+.editar-img, .apagar-img, .apagar-msg, .capa .gerar-capa { box-shadow: none; font-weight: 600; }
+.editar-img:hover, .apagar-img:hover, .apagar-msg:hover { transform: none; }
+
+/* ---------- Navegação (Mundo / Personagens / Jogar) ---------- */
+.nav {
+  background: rgba(17, 14, 34, .75); border: 1px solid var(--line); border-radius: 14px; padding: 6px 8px;
+  backdrop-filter: blur(6px); margin: 8px 0 12px;
+}
+.titulo-mundo { color: var(--ouro); font-size: 1.1rem; }
+.subabas { border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+
+/* ---------- Campos ---------- */
+input, textarea, select {
+  background: rgba(8, 6, 20, .7); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; font-family: var(--fonte);
+}
+input:focus, textarea:focus, select:focus { outline: none; border-color: var(--sakura); box-shadow: 0 0 0 3px rgba(255, 107, 154, .18); }
+::placeholder { color: #6f6898; }
+.rot label { color: var(--sakura-claro); }
+select option { background: var(--card-solido); }
+
+/* ---------- Chat ---------- */
+.log { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.msg { border-color: var(--line); border-radius: 14px; box-shadow: 0 6px 18px rgba(0, 0, 0, .25); }
+.msg .autor { text-transform: uppercase; letter-spacing: .08em; font-size: .78rem; color: var(--ouro); }
+.msg.narrador { border-left: 3px solid var(--ouro); }
+.msg.jogador { border-left: 3px solid var(--indigo); }
+.msg.fala { border-left: 4px solid var(--sakura); }
+.msg.sistema { border-style: dashed; color: #cfc8ee; }
+.msg.dado.rolagem { border-width: 2px; }
+.falante .mini-retrato, .chip-pc .mini-retrato { border: 2px solid var(--sakura); }
+.arredores { background: rgba(33, 27, 64, .7); border-color: var(--line); border-left: 3px solid var(--ouro); }
+
+/* "Quem age" */
+.chip-pc { background: rgba(255, 255, 255, .03); border-color: var(--line); color: var(--fg); box-shadow: none; }
+.chip-pc.ativo { background: linear-gradient(135deg, var(--sakura), #e2477f); color: #fff; border-color: var(--sakura); }
+
+/* Opções e grupos */
+.grupo-op { background: rgba(8, 6, 20, .55); border-color: var(--line); }
+details.opcoes > summary { color: var(--sakura-claro); }
+
+/* Barras */
+.barra { background: rgba(255, 255, 255, .08); height: 6px; }
+.barra i { background: linear-gradient(90deg, var(--sakura), var(--ouro)); box-shadow: 0 0 8px rgba(255, 107, 154, .5); }
+.barra.xp i { background: linear-gradient(90deg, #c98a00, var(--ouro)); }
+.card.inimigo { border-left-color: var(--torii); }
+.card.inimigo .barra i { background: linear-gradient(90deg, #9e1f17, var(--torii)); box-shadow: 0 0 8px rgba(232, 71, 60, .55); }
+
+/* Capas dos mundos */
+.capa { background: linear-gradient(135deg, #1a1440, #4b2a7e 50%, #ff6b9a); }
+.capa-titulo h3 { font-family: var(--fonte-titulo); }
+.chip-genero { font-family: var(--fonte); }
+
+/* Painel da barra de progresso e diálogos */
+.painel-img { background: var(--card-solido); border-color: var(--line); box-shadow: 0 0 0 1px rgba(255, 107, 154, .25), 0 10px 28px rgba(0, 0, 0, .45); }
+dialog { background: var(--card-solido); color: var(--fg); border: 1px solid var(--sakura); box-shadow: 0 0 40px rgba(255, 107, 154, .2); }
+dialog::backdrop { background: rgba(5, 3, 14, .7); backdrop-filter: blur(3px); }
+.opcao-img { background: rgba(8, 6, 20, .5); }
+
+/* Etiquetas */
+.tag-ia { border-color: var(--line); color: var(--sakura-claro); background: rgba(255, 107, 154, .08); }
+
+/* Barra de rolagem */
+::-webkit-scrollbar { width: 9px; height: 9px; }
+::-webkit-scrollbar-thumb { background: #2e2856; border-radius: 9px; }
+::-webkit-scrollbar-thumb:hover { background: var(--sakura); }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* Seleção de texto */
+::selection { background: rgba(255, 107, 154, .4); color: #fff; }

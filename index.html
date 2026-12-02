@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RPG Mestre IA</title>
+<link rel="stylesheet" href="estilo.css">
+<!-- 🌸 Tema escuro estilo anime/japonês (tire esta linha e a das fontes para voltar ao visual antigo) -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@400;500;700;800&display=swap">
+<link rel="stylesheet" href="tema.css">
+</head>
+<body>
+<div class="sakura" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<header class="topo">
+  <h1>🎲 RPG Mestre IA</h1>
+  <div class="conexao">
+    <span id="conexao" class="pilula">conectando...</span>
+    <span id="iaTexto" class="pilula"></span>
+    <span id="iaImagem" class="pilula"></span>
+    <sakuga-button id="abrirIa" class="sk-topo" variant="secondary" title="Escolher a IA de texto (Perchance ou Gemini)">⚙️ IA de texto</sakuga-button>
+    <sakuga-button id="abrirImg" class="sk-topo" variant="secondary" title="Escolher a IA que desenha as imagens">🎨 IA de imagem</sakuga-button>
+    <sakuga-button id="testarPonte" class="sk-topo principal" variant="secondary" title="Verifica se a aba perchance.org/api-gen está aberta">🔌 Testar ponte</sakuga-button>
+    <sakuga-button id="cancelarIa" class="sk-topo perigo" variant="secondary" title="Cancela os pedidos que este jogo mandou para a IA e destrava a fila">⛔ Cancelar IA</sakuga-button>
+  </div>
+</header>
+<p class="aviso" id="avisoTopo">Para a IA funcionar, deixe a página <b>perchance.org/api-gen</b> aberta em outra aba. Não escreva nada pessoal: tudo passa por um canal público.</p>
+
+<main id="app"></main>
+
+<dialog id="dlgPrompt">
+  <h3>✏️ Prompt da imagem</h3>
+  <p id="dlgPromptAviso" class="sub"></p>
+  <textarea id="dlgPromptTexto" rows="6"></textarea>
+  <div class="linha">
+    <button id="dlgPromptGerar">🎨 Gerar nova imagem</button>
+    <button id="dlgPromptCancelar" class="aba">Cancelar</button>
+  </div>
+  <p class="sub">A imagem atual só é substituída quando a nova ficar pronta.</p>
+</dialog>
+
+<dialog id="dlgIa">
+  <h3>⚙️ IA de texto</h3>
+  <p class="sub">Aqui você escolhe quem escreve a narração. As imagens são escolhidas em 🎨 IA de imagem.</p>
+  <label class="check"><input type="checkbox" id="iaUsarGemini"> Usar o <b>Gemini</b> (Google) para o texto</label>
+  <div class="campo">
+    <div class="rot"><label for="iaChave">Chave de API do Gemini</label></div>
+    <input id="iaChave" type="password" placeholder="AIza..." autocomplete="off">
+    <p class="sub">Crie em aistudio.google.com → Get API key. A chave fica salva só neste computador. Não mostre para ninguém.</p>
+  </div>
+  <div class="campo">
+    <div class="rot"><label for="iaModelo">Modelo</label></div>
+    <input id="iaModelo" list="iaModelos">
+    <datalist id="iaModelos">
+      <option value="gemini-flash-lite-latest">
+      <option value="gemini-flash-latest">
+      <option value="gemini-2.5-flash-lite">
+      <option value="gemini-2.5-flash">
+    </datalist>
+    <p class="sub">Recomendado: <b>gemini-flash-lite-latest</b> (cota grátis maior). O "flash" é mais esperto, mas a cota grátis é bem pequena.</p>
+  </div>
+  <p id="iaResultado" class="sub"></p>
+  <div class="linha">
+    <button id="iaTestar" class="aba">🧪 Testar</button>
+    <button id="iaSalvar">💾 Salvar</button>
+    <button id="iaFechar" class="aba">Fechar</button>
+  </div>
+  <p class="sub">Se a cota grátis do Gemini acabar, o jogo volta sozinho para a IA do Perchance.</p>
+</dialog>
+
+<dialog id="dlgImg">
+  <h3>🎨 IA de imagem</h3>
+  <p class="sub">Escolha quem desenha as cenas, retratos e capas. Os prompts das imagens ficam públicos em todos eles.</p>
+  <div class="opcoes-img">
+    <label class="opcao-img"><input type="radio" name="provImg" value="pollinations">
+      <span><b>🌸 Pollinations</b> <span class="tag-ia">recomendado</span><br>
+      <span class="sub">Grátis, sem cadastro e <b>sem precisar de outra aba</b>. Uma imagem a cada ~45 segundos. Pode ter uma marquinha pequena no canto.</span></span></label>
+    <label class="opcao-img"><input type="radio" name="provImg" value="horde">
+      <span><b>🐝 AI Horde</b><br>
+      <span class="sub">Grátis (computadores de voluntários) e <b>sem outra aba</b>. Às vezes demora alguns minutos na fila. As imagens ficam guardadas no próprio jogo (ocupam espaço).</span></span></label>
+    <label class="opcao-img"><input type="radio" name="provImg" value="perchance">
+      <span><b>🔌 Perchance</b><br>
+      <span class="sub">O jeito antigo: precisa da aba <b>perchance.org/api-gen</b> aberta.</span></span></label>
+  </div>
+  <div class="campo" id="campoHorde">
+    <div class="rot"><label for="hordeChave">Chave do AI Horde (opcional)</label></div>
+    <input id="hordeChave" type="password" placeholder="vazio = anônimo (fica no fim da fila)" autocomplete="off">
+    <p class="sub">Com uma chave grátis (crie em aihorde.net/register) a fila anda mais rápido. Fica salva só neste computador.</p>
+  </div>
+  <p class="sub">Se o Pollinations ou o AI Horde falhar, o jogo tenta o outro sozinho.</p>
+  <div class="linha">
+    <button id="imgSalvar">💾 Salvar</button>
+    <button id="imgFechar" class="aba">Fechar</button>
+  </div>
+</dialog>
+
+<!-- Avisinho animado (Sakuga VFX) -->
+<sakuga-toast id="toast" class="toast-fx" duration="2.6"></sakuga-toast>
+<!-- Barra de progresso das imagens (aparece sozinha quando uma imagem está sendo feita) -->
+<div id="painelImg" class="painel-img" aria-live="polite"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script src="sakuga/toast.js"></script>
+<script src="sakuga/button.js"></script>
+<script src="sakuga/progress.js"></script>
+<script src="efeitos.js"></script>
+<script src="dados.js"></script>
+<script src="api.js"></script>
+<script src="progresso.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
