@@ -16,7 +16,7 @@ function setPath(obj, caminho, valor) {
   x[k[k.length - 1]] = valor;
 }
 
-const valAtr = (p, a) => p.atributos?.[a.id] ?? 2;
+const valAtr = (p, a) => p.atributos?.[a.id] ?? 40; // (escala 1 a 100; 40 = pessoa comum)
 const valHab = (p, h) => p.habilidades?.[h.id] ?? 0;
 const valRas = (p, r) => p.rastreadores?.[r.id] ?? r.inicial;
 const nomesGrupo = m => m.personagens.map(p => p.nome || "Sem nome").join(", ");
@@ -45,8 +45,10 @@ function aplicarStats(m, obj, texto) {
     const mm = t.match(new RegExp("(?:^|[^a-z0-9])" + escRe(norm(nome)) + "\\s*[:=]?\\s*\\(?\\+?(-?\\d+)"));
     return mm ? parseInt(mm[1], 10) : null;
   };
-  m.atributos.forEach(a => { const v = pega(a.nome); if (v != null) obj.atributos[a.id] = clamp(v, 1, 5); });
-  m.habilidades.forEach(h => { const v = pega(h.nome); if (v != null) obj.habilidades[h.id] = clamp(v, 0, 5); });
+  // (se a IA ainda escrever no jeito antigo, de 1 a 5, converte para a escala de 1 a 100)
+  const escala = v => (v > 0 && v <= 5 ? v * 15 : v); // (atributo 1 a 5 não existe mais na escala nova)
+  m.atributos.forEach(a => { const v = pega(a.nome); if (v != null) obj.atributos[a.id] = clamp(escala(v), 1, 100); });
+  m.habilidades.forEach(h => { const v = pega(h.nome); if (v != null) obj.habilidades[h.id] = clamp(v, 0, 100); });
   const vida = atrCon(m) ? rasVida(m) : null;
   m.rastreadores.forEach(r => {
     if (vida && r.id === vida.id) return; // a Vida vem da Constituição
@@ -57,8 +59,8 @@ function aplicarStats(m, obj, texto) {
 }
 
 // Formato que a IA usa para escrever a ficha de um NPC
-const formatoStats = m => `ATRIBUTOS: ${m.atributos.map(a => a.nome + " N").join(", ")} (N de 1 a 5; 2 = pessoa comum, 4 a 5 = excepcional)
-HABILIDADES: só as que ele tem, ex.: ${m.habilidades.slice(0, 2).map(h => h.nome + " N").join(", ")} (N de 1 a 5). Opções: ${m.habilidades.map(h => h.nome).join(", ")}
+const formatoStats = m => `ATRIBUTOS: ${m.atributos.map(a => a.nome + " N").join(", ")} (N de 1 a 100; 40 = pessoa comum, 60 = bom, 75 ou mais = excepcional)
+HABILIDADES: só as que ele tem, ex.: ${m.habilidades.slice(0, 2).map(h => h.nome + " N").join(", ")} (N de 5 a 60; 15 = treinado, 30 = experiente, 45+ = mestre). Opções: ${m.habilidades.map(h => h.nome).join(", ")}
 ${(() => {
   const vida = atrCon(m) ? rasVida(m) : null;
   const rs = m.rastreadores.filter(r => !vida || r.id !== vida.id);
@@ -76,7 +78,7 @@ function camposRas(m, ficha, b) {
   return `<div class="nums">${m.rastreadores.map(r => vida && r.id === vida.id
     ? `<label class="num">${esc(r.nome)}<input type="number" value="${vidaMax(m, ficha)}" disabled data-vida="${ficha.id}"></label>`
     : num(r.nome, `${b}.rastreadores.${r.id}`, valRas(ficha, r), r.min, r.max)).join("")}</div>
-    ${vida ? `<p class="sub">❤️ ${esc(vida.nome)} máxima = ${cfgCriacao(m).vidaBase} + ${cfgCriacao(m).vidaPorCon} × ${esc(atrCon(m).nome)}.</p>` : ""}`;
+    ${vida ? `<p class="sub">❤️ ${esc(vida.nome)} máxima = ${cfgCriacao(m).vidaBase} + ${esc(atrCon(m).nome)} ÷ ${cfgCriacao(m).conPorVida}.</p>` : ""}`;
 }
 
 // Lê respostas da IA no formato "CHAVE: valor"
@@ -96,7 +98,8 @@ function lerCampos(texto, chaves) {
 // ================= Estado da tela =================
 const E = { tela: "mundos", mundoId: null, aba: "basico", trabalhando: false, rascunho: "", teste: "auto", dific: "12" };
 const app = $("#app");
-const mundo = () => Dados.mundos.find(m => m.id === E.mundoId);
+// (na sala online, o convidado vê o mundo que o anfitrião mandou)
+const mundo = () => (E.convidado ? E.convidado.mundo : Dados.mundos.find(m => m.id === E.mundoId));
 let tSalvar = null;
 const salvarDepois = () => { clearTimeout(tSalvar); tSalvar = setTimeout(() => Dados.salvar(), 400); };
 
@@ -128,11 +131,19 @@ const lixeira = (lista, i) => `<button class="perigo" data-a="remover" data-list
 // ================= Telas =================
 function render() {
   const m = mundo();
-  if (!m && E.tela !== "criarMundo") E.tela = "mundos";
-  const telas = { mundos: telaMundos, editor: telaEditor, personagens: telaPersonagens, jogo: telaJogo, criarMundo: telaCriarMundo };
-  app.innerHTML = (E.tela !== "mundos" && E.tela !== "criarMundo" ? navMundo(m) : "") + telas[E.tela](m);
+  if (E.tela === "salaConvidado" && !E.convidado) E.tela = "mundos";
+  if (!m && E.tela !== "criarMundo" && E.tela !== "salaConvidado") E.tela = "mundos";
+  const telas = { mundos: telaMundos, editor: telaEditor, personagens: telaPersonagens, jogo: telaJogo, criarMundo: telaCriarMundo, salaConvidado: telaConvidado };
+  // Guarda o cursor da caixa de ação (a tela pode ser redesenhada enquanto a pessoa digita)
+  const ae = document.activeElement;
+  const foco = ae && (ae.id === "acao" || (ae.dataset && ae.dataset.cv))
+    ? { sel: ae.id === "acao" ? "#acao" : `[data-cv="${ae.dataset.cv}"]`, s: ae.selectionStart, e: ae.selectionEnd } : null;
+  app.innerHTML = (!["mundos", "criarMundo", "salaConvidado"].includes(E.tela) ? navMundo(m) : "") + telas[E.tela](m);
+  const alvoFoco = foco && document.querySelector(foco.sel);
+  if (alvoFoco) { alvoFoco.focus(); try { alvoFoco.setSelectionRange(foco.s, foco.e); } catch {} }
   const log = $("#log");
   if (log) log.scrollTop = log.scrollHeight;
+  publicarSala(); // 🌐 anfitrião: manda a tela nova para os convidados
   if (E.tela === "jogo") setTimeout(atualizarArredores, 0);
   encaixarPainelImg();
   // 💥 Efeito de golpe no cartão de quem acabou de perder vida
@@ -141,7 +152,7 @@ function render() {
     lista.forEach(x => Efeitos.danoFicha(document.querySelector(`[data-ficha="${x.id}"]`), x.n));
   }
   // 💀 Efeito de morte no cartão
-  if (E.fxMorte && E.fxMorte.length && E.tela === "jogo") {
+  if (E.fxMorte && E.fxMorte.length && (E.tela === "jogo" || E.tela === "salaConvidado")) {
     const lista = E.fxMorte.splice(0);
     lista.forEach(id => Efeitos.morte(document.querySelector(`[data-ficha="${id}"]`)));
   }
@@ -191,6 +202,7 @@ function telaMundos() {
   return `<div class="topo-mundos"><h2>🌌 Meus mundos</h2><div>
       <button class="aba" data-a="exportarMundos" title="Salva todos os seus mundos num arquivo (para guardar ou levar para outro computador/site)">📤 Exportar</button>
       <button class="aba" data-a="importarMundos" title="Carrega mundos de um arquivo exportado">📥 Importar</button>
+      <button class="aba" data-a="entrarSala" title="Entrar na sala online de um amigo (modo duelo)">🌐 Entrar numa sala</button>
       <button data-a="novoMundo">➕ Criar novo mundo</button></div></div>
     ${lista ? `<div class="grade-mundos">${lista}</div>` : `<div class="card vazio-mundos"><p>Você ainda não criou nenhum mundo.</p><p class="sub">Clique em ➕ Criar novo mundo para começar.</p></div>`}`;
 }
@@ -280,8 +292,8 @@ function abaNpcs(m) {
       ${campo("Segredos / notas (só o mestre sabe)", `${b}.notas`, n.notas, { linhas: 2 })}
       <details class="stats" ${E.npcAberto === n.id ? "open" : ""}><summary>📊 Ficha do NPC ${n.revelado ? "(revelada)" : "(oculta dos jogadores)"}</summary>
         <button class="ia" data-a="statsNpc" data-i="${i}">✨ Sugerir ficha com IA</button>
-        <h4>Atributos (1 a 5)</h4><div class="nums">${m.atributos.map(a => num(a.nome, `${b}.atributos.${a.id}`, valAtr(n, a), 1, 5)).join("")}</div>
-        <h4>Habilidades (0 a 5)</h4><div class="nums">${m.habilidades.map(h => num(h.nome, `${b}.habilidades.${h.id}`, valHab(n, h), 0, 5)).join("")}</div>
+        <h4>Atributos (1 a 100 · 40 = pessoa comum)</h4><div class="nums">${m.atributos.map(a => num(a.nome, `${b}.atributos.${a.id}`, valAtr(n, a), 1, 100)).join("")}</div>
+        <h4>Habilidades (0 a 100 · 15 = treinado)</h4><div class="nums">${m.habilidades.map(h => num(h.nome, `${b}.habilidades.${h.id}`, valHab(n, h), 0, 100)).join("")}</div>
         <h4>Rastreadores</h4>${comecou
           ? `<div class="nums">${m.rastreadores.map(r => `<label class="num">${esc(r.nome)}<input type="number" value="${esc(valRas(n, r))}" disabled></label>`).join("")}</div>
              <p class="sub">🔒 A aventura já começou: os rastreadores mudam sozinhos conforme a história.</p>`
@@ -319,14 +331,16 @@ function abaRegras(m) {
       <div class="campo"><div class="rot"><label>⚔️ Contra-atacar usa</label></div>${opRef("contra", refReacao(m, "contra"))}</div>
     </div>
     <p class="sub">Os personagens ganham XP ao vencer inimigos, superar desafios e descobrir coisas importantes. Para subir do nível N para o N+1 precisa de N × (XP por nível).</p>
-    <div class="nums">${num("XP por nível", "combate.xpNivel", c.xpNivel, 10, 1000)}${num("Pontos por nível", "combate.pontosNivel", c.pontosNivel, 1, 10)}${num("Atributo máximo", "combate.atrMax", c.atrMax, 5, 20)}</div></div>`;
-  return `<div class="card"><p><b>Como funcionam os testes:</b> o jogo rola <b>1d20 + atributo + habilidade</b> e compara com a dificuldade, que o mestre (IA) escolhe:
-    Fácil 8, Médio 12, Difícil 16, Muito difícil 20. Quanto maiores os atributos, menor o número que você precisa tirar no dado.</p>
-    <p class="sub">Resultados: 💀 <b>FRACASSO EXTREMO</b> (tirou 1, ou ficou 10 ou mais abaixo) · ❌ <b>FRACASSO</b> (abaixo da dificuldade) · ✅ <b>NORMAL</b> (atingiu) ·
-    💪 <b>BOM</b> (passou por 5 ou mais) · 🌟 <b>EXTREMO</b> (tirou 20, ou passou por 10 ou mais).</p>
+    <div class="nums">${num("XP por nível", "combate.xpNivel", c.xpNivel, 10, 1000)}${num("Pontos por nível", "combate.pontosNivel", c.pontosNivel, 1, 50)}${num("Atributo máximo", "combate.atrMax", c.atrMax, 20, 200)}</div></div>`;
+  return `<div class="card"><p><b>Como funcionam os testes (d20):</b> o jogo soma <b>atributo + habilidade</b> (esse é o <b>valor</b>) e rola <b>1d20</b>: quanto <b>maior</b> o número, melhor.
+    O valor decide as faixas: cada número do d20 vale 5, então quanto maior o valor, mais fácil.</p>
+    <p class="sub">Com valor 50: 💀 <b>FRACASSO EXTREMO</b> até 5 · ❌ <b>FRACASSO</b> 6 a 9 · ✅ <b>NORMAL</b> 10+ · 💪 <b>BOM</b> 15+ · 🌟 <b>EXTREMO</b> 18+.
+    Com valor 70 tudo desce 4 (Normal 6+, Bom 11+, Extremo 14+). Tirar 1 é sempre fracasso extremo; tirar 20 é sempre extremo.</p>
+    <p class="sub"><b>Dificuldade</b> (o mestre escolhe) = o resultado mínimo que precisa sair: <b>Normal</b> → precisa de ✅ NORMAL · <b>Difícil</b> → precisa de 💪 BOM ·
+    <b>Muito difícil</b> → precisa de 🌟 EXTREMO. Se não alcançar, vira ❌ FRACASSO.</p>
     <button class="ia" data-a="sugerirRegras">✨ Sugerir regras para este mundo (substitui as atuais)</button></div>${cardCriacao(m)}${combate}
-    <div class="card"><h3>Atributos</h3><p class="sub">Os personagens começam com 1 em cada atributo e distribuem os pontos de criação; depois sobem com os níveis.</p>${atr}<button data-a="adicionar" data-lista="atributos">➕ Atributo</button></div>
-    <div class="card"><h3>Habilidades</h3><p class="sub">Bônus somado ao atributo no teste (de 0 a 5).</p>${hab}<button data-a="adicionar" data-lista="habilidades">➕ Habilidade</button></div>
+    <div class="card"><h3>Atributos</h3><p class="sub">De 1 a 100. Os personagens começam com ${cfgCriacao(m).atrBase} em cada atributo e distribuem os pontos de criação; depois sobem com os níveis.</p>${atr}<button data-a="adicionar" data-lista="atributos">➕ Atributo</button></div>
+    <div class="card"><h3>Habilidades</h3><p class="sub">Bônus somado ao atributo no teste (de 0 a 100; 15 = treinado, 30 = experiente, 45+ = mestre).</p>${hab}<button data-a="adicionar" data-lista="habilidades">➕ Habilidade</button></div>
     <div class="card"><h3>Rastreadores</h3><p class="sub">Valores que mudam durante o jogo: vida, fome, sanidade, ouro...
       ${atrCon(m) && rasVida(m) ? ` O máximo e o inicial de <b>${esc(rasVida(m).nome)}</b> são ignorados: ela é calculada pela ${esc(atrCon(m).nome)} (veja "Criação de personagem").` : ""}</p>${ras}<button data-a="adicionar" data-lista="rastreadores">➕ Rastreador</button></div>`;
 }
@@ -334,19 +348,20 @@ function abaRegras(m) {
 // 🧙 Limites para criar personagens de nível 1
 function cardCriacao(m) {
   const c = cfgCriacao(m), con = atrCon(m), vida = rasVida(m);
+  const vm = x => c.vidaBase + Math.floor(x / c.conPorVida);
   const exemplo = con && vida
-    ? `Com ${con.nome} 1: ${c.vidaBase + c.vidaPorCon} de ${vida.nome} · 2: ${c.vidaBase + 2 * c.vidaPorCon} · 3: ${c.vidaBase + 3 * c.vidaPorCon} · 4: ${c.vidaBase + 4 * c.vidaPorCon}.`
+    ? `Com ${con.nome} 20: ${vm(20)} de ${vida.nome} · 40: ${vm(40)} · 60: ${vm(60)} · 80: ${vm(80)}.`
     : "⚠️ Este mundo não tem um atributo de Constituição: a Vida usa o máximo do rastreador.";
   return `<div class="card"><h3>🧙 Criação de personagem (nível 1)</h3>
-    <p class="sub">Todo personagem começa com os atributos em 1 e as habilidades em 0, e distribui estes pontos. Os padrões (8 e 6) deixam um personagem de nível 1 equilibrado:
-    bom em poucas coisas, comum no resto. Os NPCs não seguem esse limite.</p>
+    <p class="sub">Os atributos vão de 1 a 100. Todo personagem começa com os atributos em <b>${c.atrBase}</b> e as habilidades em 0, e distribui estes pontos.
+    Os padrões (120 e 60) deixam um personagem de nível 1 equilibrado: bom em poucas coisas, comum no resto. Os NPCs não seguem esse limite.</p>
     <div class="nums">
-      ${num("Pontos de atributo", "criacao.pontosAtr", c.pontosAtr, 0, 50)}${num("Atributo máx. no nível 1", "criacao.atrMaxCriacao", c.atrMaxCriacao, 1, 10)}
-      ${num("Pontos de habilidade", "criacao.pontosHab", c.pontosHab, 0, 50)}${num("Habilidade máx. no nível 1", "criacao.habMaxCriacao", c.habMaxCriacao, 0, 5)}
+      ${num("Atributo inicial", "criacao.atrBase", c.atrBase, 1, 90)}${num("Pontos de atributo", "criacao.pontosAtr", c.pontosAtr, 0, 600)}${num("Atributo máx. no nível 1", "criacao.atrMaxCriacao", c.atrMaxCriacao, 1, 100)}
+      ${num("Pontos de habilidade", "criacao.pontosHab", c.pontosHab, 0, 400)}${num("Habilidade máx. no nível 1", "criacao.habMaxCriacao", c.habMaxCriacao, 0, 100)}
     </div>
     <h4>❤️ Vida</h4>
-    <p class="sub">Vida máxima = base + (vida por ponto) × ${con ? esc(con.nome) : "Constituição"}. Ao subir a ${con ? esc(con.nome) : "Constituição"} com pontos de nível, a Vida máxima também sobe.</p>
-    <div class="nums">${num("Vida base", "criacao.vidaBase", c.vidaBase, 0, 100)}${num(`Vida por ponto de ${con ? con.nome : "Constituição"}`, "criacao.vidaPorCon", c.vidaPorCon, 0, 20)}</div>
+    <p class="sub">Vida máxima = base + ${con ? esc(con.nome) : "Constituição"} ÷ (quanto de ${con ? esc(con.nome) : "Constituição"} vale 1 de vida). Ao subir a ${con ? esc(con.nome) : "Constituição"} com pontos de nível, a Vida máxima também sobe.</p>
+    <div class="nums">${num("Vida base", "criacao.vidaBase", c.vidaBase, 0, 100)}${num(`${con ? con.nome : "Constituição"} por 1 de vida`, "criacao.conPorVida", c.conPorVida, 1, 50)}</div>
     <p class="sub">${esc(exemplo)}</p></div>`;
 }
 
@@ -414,8 +429,8 @@ function telaPersonagens(m) {
              <h4>Habilidades</h4>
              <div class="nums">${m.habilidades.map(h => `<label class="num">${esc(h.nome)}<input type="number" value="${esc(valHab(p, h))}" disabled></label>`).join("")}</div>
              <p class="sub">🔒 Durante a aventura, os atributos só sobem com os pontos ganhos ao subir de nível (na tela do jogo).</p>`
-          : `<h4>Atributos (1 a ${cr.atrMaxCriacao} no nível 1) · <span class="pts" id="pts-atr-${p.id}">${textoPontos(cr.pontosAtr - gastosAtr(m, p))}</span></h4>
-             <div class="nums">${m.atributos.map(a => num(a.nome, `${b}.atributos.${a.id}`, valAtr(p, a), 1, cr.atrMaxCriacao)).join("")}</div>
+          : `<h4>Atributos (começam em ${cr.atrBase}, até ${cr.atrMaxCriacao} no nível 1) · <span class="pts" id="pts-atr-${p.id}">${textoPontos(cr.pontosAtr - gastosAtr(m, p))}</span></h4>
+             <div class="nums">${m.atributos.map(a => num(a.nome, `${b}.atributos.${a.id}`, valAtr(p, a), cr.atrBase, cr.atrMaxCriacao)).join("")}</div>
              <h4>Habilidades (0 a ${cr.habMaxCriacao} no nível 1) · <span class="pts" id="pts-hab-${p.id}">${textoPontos(cr.pontosHab - gastosHab(m, p))}</span></h4>
              <div class="nums">${m.habilidades.map(h => num(h.nome, `${b}.habilidades.${h.id}`, valHab(p, h), 0, cr.habMaxCriacao)).join("")}</div>`}
         <h4>Rastreadores</h4>${!emCriacao(m, p)
@@ -498,6 +513,30 @@ function classeResultado(d) {
 function htmlDado(x) {
   const d = x.dado, rolando = E.rolando === x.id;
   const icone = { critico: "🌟", desastre: "💀", sucesso: "✅", bom: "💪", falha: "❌" }[classeResultado(d)];
+  // 🎲 Sistema atual: d20 com faixas pelo valor e dificuldade = resultado mínimo ("d20v").
+  // (rolagens do d100 e do d20 antigo continuam aparecendo)
+  if (d.sistema === "d20v" || d.sistema === "d100") {
+    const f = d.faixas, lados = d.sistema === "d100" ? 100 : 20, pct = n => (n / lados) * 100;
+    const ICONES = ["💀", "❌", "✅", "💪", "🌟"];
+    const chips = d.partes.map((p, i) => `${i ? `<span class="op">${p.v < 0 ? "−" : "+"}</span>` : ""}<span class="chip"><small>${esc(p.rot)}</small><b>${Math.abs(p.v)}</b></span>`).join("");
+    const barra = `<div class="faixas-d100" title="Faixas do d${lados}">
+      <i class="fx-desastre" style="width:${pct(f.desastre)}%"></i><i class="fx-falha" style="width:${pct(Math.max(0, f.normal - 1 - f.desastre))}%"></i><i class="fx-normal" style="width:${pct(Math.max(0, f.bom - f.normal))}%"></i><i class="fx-bom" style="width:${pct(Math.max(0, f.extremo - f.bom))}%"></i><i class="fx-extremo" style="width:${pct(Math.max(1, lados + 1 - f.extremo))}%"></i>
+      ${rolando ? "" : `<b class="marca" style="left:${pct(clamp(d.d20, 1, lados) - 0.5)}%"></b>`}</div>`;
+    const pede = d.precisa != null ? `<div class="sub dif-pede">Dificuldade <b>${esc(d.nomeDc)}</b>: precisa de ${ICONES[d.precisa]} <b>${NIVEIS[d.precisa]}</b> ou melhor</div>` : "";
+    const resultado = d.bruto != null && d.bruto !== d.nivel
+      ? `${ICONES[d.bruto]} tirou ${esc(NIVEIS[d.bruto])}, mas precisava de ${esc(NIVEIS[d.precisa])} → ${icone} ${esc(d.res)}`
+      : `${icone} ${esc(d.res)}`;
+    return `<div class="msg dado rolagem ${lados === 100 ? "d100" : "d20v"} ${classeResultado(d)} ${rolando ? "rolando" : ""}" id="m-${x.id}" data-lados="${lados}">${botaoApagar(x.id)}
+    <div class="d20-area"><div class="d20"><b>${rolando ? "?" : d.d20}</b></div><small class="tipo-dado">d${lados}</small></div>
+    <div class="dado-info">
+      <div class="dado-titulo"><b>${esc(d.quem)}</b>${d.acao ? ` · ${esc(d.acao)} ·` : ""} testa <b>${esc(d.nome)}</b></div>
+      <div class="dado-conta">${chips}<span class="op">=</span><span class="chip total"><small>Valor</small><b>${d.total}</b></span></div>
+      ${barra}
+      <div class="sub faixas">No d${lados}: 💀 até ${f.desastre} · ❌ até ${f.normal - 1} · ✅ ${f.normal}+ · 💪 ${f.bom}+ · 🌟 ${f.extremo}+ <span class="sub">(1 é sempre 💀, ${lados} é sempre 🌟)</span></div>
+      ${pede}
+      <div class="dado-res">${resultado}</div>
+    </div></div>`;
+  }
   const faixas = d.faixas
     ? `<div class="sub faixas">Precisava tirar no d20: Normal ${d.faixas.normal}+ · Bom ${d.faixas.bom}+ · Extremo ${d.faixas.extremo}+ (1 é sempre fracasso extremo, 20 é sempre extremo)</div>`
     : "";
@@ -527,11 +566,15 @@ function animarDado(msg) {
         num.textContent = msg.dado.d20;
         el.classList.remove("rolando");
         el.classList.add("revelado");
+        // mostra onde o dado caiu na barrinha das faixas
+        const fx = el.querySelector(".faixas-d100");
+        const lados = msg.dado.sistema === "d100" ? 100 : 20;
+        if (fx && !fx.querySelector(".marca")) fx.insertAdjacentHTML("beforeend", `<b class="marca" style="left:${((clamp(msg.dado.d20, 1, lados) - 0.5) / lados) * 100}%"></b>`);
         E.rolando = null;
         Efeitos.dado(el, ["desastre", "falha", "sucesso", "bom", "critico"].indexOf(classeResultado(msg.dado)));
         return setTimeout(resolve, 700); // um tempinho para ver o resultado
       }
-      num.textContent = 1 + Math.floor(Math.random() * 20);
+      num.textContent = 1 + Math.floor(Math.random() * (msg.dado.sistema === "d100" ? 100 : 20));
       setTimeout(passo, 40 + (t / dur) * 140); // vai desacelerando
     };
     passo();
@@ -566,7 +609,7 @@ function verMudancasRas(m, ficha) {
   m.rastreadores.forEach(r => {
     const k = ficha.id + "|" + r.id, v = valRas(ficha, r), antes = E.rasVistos[k];
     E.rasVistos[k] = v;
-    if (antes == null || antes === v || E.tela !== "jogo") return;
+    if (antes == null || antes === v || (E.tela !== "jogo" && E.tela !== "salaConvidado")) return;
     E.rasAnim[k] = { de: antes, delta: v - antes, t0: Date.now() };
     if (vida && r.id === vida.id && v < antes) E.fxDano.push({ id: ficha.id, n: antes - v });
   });
@@ -662,7 +705,7 @@ function blocoNivel(m, p, i) {
   const pontos = p.pontos > 0
     ? `<div class="pontos">⭐ ${p.pontos} ponto(s) para distribuir:<div>${m.atributos.map(a => {
         const v = valAtr(p, a);
-        return `<button class="mini" data-a="subirAtr" data-i="${i}" data-atr="${a.id}" ${v >= c.atrMax ? "disabled" : ""} title="Gastar 1 ponto">+ ${esc(a.nome)} (${v})</button>`;
+        return `<button class="mini" data-a="subirAtr" data-i="${i}" data-atr="${a.id}" ${v >= c.atrMax ? "disabled" : ""} title="Gastar até 5 pontos (+5)">+5 ${esc(a.nome)} (${v})</button>`;
       }).join("")}</div></div>`
     : "";
   return `<div class="ras"><span>⭐ Nível ${nv}</span><b class="sub">${xp} / ${prox} XP</b></div>
@@ -754,10 +797,14 @@ function ladoLutadores(m) {
 function controlesArena(m, dis) {
   const s = m.sessao, d = s.duelo, ataque = s.ataques && s.ataques[0];
   const pcs = m.personagens.filter(p => p.nome.trim()), npcs = m.npcs.filter(n => n.lutador && n.nome);
-  if (!d || !s.mensagens.length) {
-    return `<div class="arena-inicio"><h3>⚔️ Arena pronta</h3>
-      <p>Lutadores: ${[...pcs.map(p => `🧙 ${esc(p.nome)}`), ...npcs.map(n => `🤖 ${esc(n.nome)}`)].join(" · ") || `<span class="sub">ninguém ainda</span>`}</p>
-      <p class="sub">Cada lutador joga no seu turno, na ordem da iniciativa (d20 + agilidade). O último de pé vence. Todos têm os mesmos pontos de atributos e habilidades. Para colocar NPCs na luta, marque "⚔️ Lutador" na aba 🌍 Mundo → 👥 NPCs.</p>
+  const sala = caixaSala(m); // 🌐 (só aparece para o anfitrião)
+  const listaLutadores = [...pcs.map(p => `${p.donoId ? "🌐" : "🧙"} ${esc(p.nome)}${p.donoId ? ` <span class="sub">(${esc(nomeDono(p, m))})</span>` : ""}`), ...npcs.map(n => `🤖 ${esc(n.nome)}`)].join(" · ");
+  if (!d || !s.mensagens.length || (!d.ordem.length)) {
+    // 🌐 Com sala online: sala de espera (todos montam o lutador e marcam "pronto")
+    if (E.convidado || (E.sala && E.sala.mundoId === m.id)) return sala + painelEspera(m, dis);
+    return `${sala}<div class="arena-inicio"><h3>⚔️ Arena pronta</h3>
+      <p>Lutadores: ${listaLutadores || `<span class="sub">ninguém ainda</span>`}</p>
+      <p class="sub">Cada lutador joga no seu turno, na ordem da iniciativa (d20 + agilidade). O último de pé vence. Todos têm os mesmos pontos de atributos e habilidades. Para colocar NPCs na luta, marque "⚔️ Lutador" na aba 🌍 Mundo → 🤖 Lutadores.</p>
       <button class="grande" data-a="comecarDuelo" ${dis}>⚔️ Começar o duelo</button></div>`;
   }
   const ordem = `<div class="ordem-duelo"><span class="sub">Rodada ${d.rodada} ·</span>${d.ordem.map(o => {
@@ -765,27 +812,40 @@ function controlesArena(m, dis) {
     return f ? `<span class="lutador-chip ${f.id === d.atual ? "vez" : ""} ${f.morto ? "morto" : ""}">${miniRetrato(f)}${f.morto ? "💀 " : ""}${esc(f.nome)}</span>` : "";
   }).join(`<i class="seta">›</i>`)}</div>`;
   if (d.fim) {
-    return `${ordem}<div class="vitoria">🏆 <b>${esc(d.fim)}</b> ${d.fim === "ninguém" ? "— empate!" : "venceu o duelo!"}</div>
-      <div class="acoes-principais"><button class="grande" data-a="revanche" ${dis}>🔁 Revanche</button>
-      <span class="espaco"></span><button class="aba" data-a="ilustrar" ${dis}>🖼️ Ilustrar</button></div>`;
+    return `${sala}${ordem}<div class="vitoria">🏆 <b>${esc(d.fim)}</b> ${d.fim === "ninguém" ? "— empate!" : "venceu o duelo!"}</div>
+      ${E.convidado ? `<p class="sub">⏳ Esperando o anfitrião: revanche ou voltar para a sala de espera.</p>`
+      : `<div class="acoes-principais">${E.sala && E.sala.mundoId === m.id ? `<button class="grande" data-a="voltarEspera" ${dis}>🏠 Voltar para a sala de espera</button>` : ""}
+      <button class="${E.sala ? "aba" : "grande"}" data-a="revanche" ${dis}>🔁 Revanche${E.sala ? " (mesmos lutadores)" : ""}</button>
+      <span class="espaco"></span><button class="aba" data-a="ilustrar" ${dis}>🖼️ Ilustrar</button></div>`}`;
   }
-  if (ataque && ataque.nivelAtk != null) return ordem + painelReacao(m, ataque, dis);
+  if (ataque && ataque.nivelAtk != null) {
+    const alvo = m.personagens.find(p => p.id === ataque.alvoId);
+    return sala + ordem + (controlaPc(alvo) ? painelReacao(m, ataque, dis)
+      : `<p class="esperando">⏳ <b>${esc(ataque.atacante)}</b> ataca <b>${esc(ataque.alvoNome)}</b>! Esperando ${esc(nomeDono(alvo, m))} escolher a reação...</p>`);
+  }
   const vez = fichaLutador(m, d.atual);
   if (!vez || !m.personagens.includes(vez) || vez.morto || (ataque && ataque.nivelAtk == null)) {
-    return ordem + (E.trabalhando ? `<p class="sub">⏳ ${vez ? `vez de ${esc(vez.nome)}` : "o duelo continua"}...</p>`
+    return sala + ordem + (E.trabalhando || E.convidado ? `<p class="sub">⏳ ${vez ? `vez de ${esc(vez.nome)}` : "o duelo continua"}...</p>`
       : `<button data-a="seguirCombate" ${dis}>▶ Continuar o duelo</button>`);
   }
-  return `${ordem}<div class="vez-de">🎯 Vez de <b>${esc(vez.nome)}</b> — o que ${esc(vez.nome)} faz?</div>
+  if (!controlaPc(vez)) {
+    return `${sala}${ordem}<p class="esperando">⏳ Vez de <b>${esc(vez.nome)}</b>. Esperando ${esc(nomeDono(vez, m))} jogar...</p>`;
+  }
+  return `${sala}${ordem}<div class="vez-de">🎯 ${E.convidado ? "Sua vez! " : ""}Vez de <b>${esc(vez.nome)}</b> — o que ${esc(vez.nome)} faz?</div>
     <textarea id="acao" rows="3" placeholder="Ex.: Avanço contra ${esc((vivosDuelo(m).find(x => x !== vez) || {}).nome || "o rival")} e golpeio com a espada! (Enter envia)">${esc(E.rascunho)}</textarea>
     <div class="acoes-principais">
       <button data-a="agir" ${dis}>➤ Enviar ação</button>
-      <button class="ia" data-a="sugerirAcao" ${dis}>✨ Sugerir ação</button>
+      ${E.convidado ? "" : `<button class="ia" data-a="sugerirAcao" ${dis}>✨ Sugerir ação</button>
       <span class="espaco"></span>
-      <button class="aba" data-a="ilustrar" ${dis}>🖼️ Ilustrar</button>
+      <button class="aba" data-a="ilustrar" ${dis}>🖼️ Ilustrar</button>`}
     </div>`;
 }
 
 function telaJogo(m) {
+  // 🏠 Anfitrião com sala aberta e sem duelo acontecendo: a tela é o lobby
+  if (!E.convidado && ehArena(m) && E.sala && E.sala.mundoId === m.id && !m.sessao.duelo) {
+    return `<div class="card">${caixaSala(m)}${painelEspera(m, E.trabalhando ? "disabled" : "")}</div>`;
+  }
   if (!m.personagens.length && !(ehArena(m) && m.npcs.filter(n => n.lutador).length >= 2)) {
     return `<div class="card"><p>Crie pelo menos um personagem antes de jogar.</p><button data-a="ir" data-t="personagens">🧙 Criar personagem</button></div>`;
   }
@@ -1494,7 +1554,11 @@ ${refFixo
     : `Essa ação precisa de um teste de dados? Ações simples, conversas comuns e coisas sem risco NÃO precisam. Ações arriscadas, difíceis ou contra alguém precisam.`}
 Habilidades: ${m.habilidades.map(h => h.nome).join(", ")}
 Atributos: ${m.atributos.map(a => a.nome).join(", ")}
-Dificuldades: Fácil, Médio, Difícil, Muito difícil (pense no quanto a tarefa é difícil para uma pessoa comum e na força do adversário)
+Dificuldades (pense no quanto a tarefa é difícil para uma pessoa comum e na força do adversário):
+- Normal: a maioria dos testes; basta um resultado NORMAL no dado.
+- Difícil: tarefa complicada ou adversário forte; precisa de um resultado BOM.
+- Muito difícil: quase impossível ou adversário muito superior; precisa de um resultado EXTREMO.
+(Coisas fáceis não precisam de teste.)
 
 Se a ação for um ATAQUE contra alguém, diga também: o alvo; o dano se acertar em cheio (de 1 a ${maxDano}: soco 1, faca 2, espada ou flecha ${Math.max(2, Math.round(maxDano * 0.6))}, arma pesada ${maxDano}); e como o alvo reage, de acordo com quem ele é e a situação (Defender, Esquivar, Contra-atacar ou Nenhuma; alguém pego de surpresa, preso ou indefeso não reage).
 
@@ -1509,7 +1573,7 @@ TESTE: <habilidade ou atributo> | <dificuldade> | ATAQUE: <nome do alvo> | DANO:
   const ref = refFixo || refPorNome(m, partes[0]);
   if (!ref) return null;
   const d = norm(partes[1] || "");
-  const dc = d.includes("facil") ? 8 : (d.includes("muito") || d.includes("extremo")) ? 20 : d.includes("dificil") ? 16 : 12;
+  const dc = (d.includes("muito") || d.includes("extremo")) ? 20 : d.includes("dificil") ? 16 : 12; // (fácil/médio/normal = Normal)
   const campo = k => { const x = partes.find(s => norm(s).startsWith(k)); return x ? x.replace(/^[^:]*:\s*/, "").trim() : ""; };
   const alvo = campo("ataque");
   const reac = norm(campo("reac"));
@@ -1644,11 +1708,11 @@ function estaMorto(m, nome) {
 
 // ================= ⚔️ Inimigos genéricos (lobos, bandidos...) =================
 // Eles só existem na aventura atual (m.sessao.inimigos) e ficam no lugar onde apareceram.
-const FORCAS = {
-  fraco: { nome: "fraco", atr: 1, hab: 0, con: 0 },
-  medio: { nome: "médio", atr: 2, hab: 1, con: 2 },
-  forte: { nome: "forte", atr: 3, hab: 2, con: 4 },
-  chefe: { nome: "chefe", atr: 4, hab: 3, con: 6 },
+const FORCAS = { // (escala 1 a 100)
+  fraco: { nome: "fraco", atr: 25, hab: 0, con: 20 },
+  medio: { nome: "médio", atr: 40, hab: 15, con: 40 },
+  forte: { nome: "forte", atr: 55, hab: 30, con: 60 },
+  chefe: { nome: "chefe", atr: 70, hab: 45, con: 80 },
 };
 const inimigos = m => (m.sessao.inimigos = m.sessao.inimigos || []);
 // Acha um inimigo pelo nome ("Lobo 2") ou pelo tipo ("lobo" = o primeiro lobo vivo)
@@ -1694,7 +1758,7 @@ function limparInimigos(m) {
 // ================= ⚔️ Mundo de combate (duelos por turnos) =================
 const ehArena = m => !!m && m.modo === "combate";
 // Pontos iguais para todos os lutadores (mais pontos que na jornada: todo mundo já é um lutador pronto)
-const ARENA_CRIACAO = { pontosAtr: 10, atrMaxCriacao: 5, pontosHab: 8, habMaxCriacao: 4, vidaBase: 10, vidaPorCon: 3 };
+const ARENA_CRIACAO = { pontosAtr: 150, atrBase: 20, atrMaxCriacao: 80, pontosHab: 80, habMaxCriacao: 50, vidaBase: 10, conPorVida: 5 };
 
 // Deixa a ficha exatamente no limite de pontos (corta onde passou, completa onde faltou)
 function ajustarPontos(lista, mapa, min, max, total) {
@@ -1710,9 +1774,9 @@ function ajustarPontos(lista, mapa, min, max, total) {
 function equilibrarFicha(m, f) {
   const cr = cfgCriacao(m);
   garantirFicha(f);
-  m.atributos.forEach(a => (f.atributos[a.id] = clamp(Math.round(Number(f.atributos[a.id])) || 1, 1, cr.atrMaxCriacao)));
+  m.atributos.forEach(a => (f.atributos[a.id] = clamp(Math.round(Number(f.atributos[a.id])) || cr.atrBase, cr.atrBase, cr.atrMaxCriacao)));
   m.habilidades.forEach(h => (f.habilidades[h.id] = clamp(Math.round(Number(f.habilidades[h.id])) || 0, 0, cr.habMaxCriacao)));
-  if (m.atributos.length) ajustarPontos(m.atributos, f.atributos, 1, cr.atrMaxCriacao, cr.pontosAtr);
+  if (m.atributos.length) ajustarPontos(m.atributos, f.atributos, cr.atrBase, cr.atrMaxCriacao, cr.pontosAtr);
   if (m.habilidades.length) ajustarPontos(m.habilidades, f.habilidades, 0, cr.habMaxCriacao, cr.pontosHab);
   encherVida(m, f);
 }
@@ -1722,10 +1786,10 @@ function vivosDuelo(m) {
   const d = m.sessao.duelo;
   return d ? d.ordem.map(o => fichaLutador(m, o.id)).filter(f => f && !f.morto) : [];
 }
-// Iniciativa: d20 + Destreza (ou o maior atributo de agilidade que existir)
+// Iniciativa: d20 + Destreza ÷ 10 (ou o atributo de agilidade que existir)
 function iniciativa(m, f) {
   const atr = m.atributos.find(a => /destre|agil|reflex|velocid/.test(norm(a.nome)));
-  return 1 + Math.floor(Math.random() * 20) + (atr ? valAtr(f, atr) : 0);
+  return 1 + Math.floor(Math.random() * 20) + (atr ? Math.floor(valAtr(f, atr) / 10) : 0);
 }
 
 // Acabou? (só sobrou um de pé)
@@ -1838,39 +1902,59 @@ function fimDeJogo(m) {
 
 // ================= Regras: testes, combate e níveis =================
 const NIVEIS = ["FRACASSO EXTREMO", "FRACASSO", "NORMAL", "BOM", "EXTREMO"];
-const NOME_DC = { 8: "Fácil", 12: "Médio", 16: "Difícil", 20: "Muito difícil" };
+// 🎲 Dificuldade = o resultado MÍNIMO que precisa sair no dado (ela não mexe no número do dado)
+// Normal: precisa de ✅ NORMAL · Difícil: precisa de 💪 BOM · Muito difícil: precisa de 🌟 EXTREMO
+const NOME_DC = { 8: "Normal", 12: "Normal", 16: "Difícil", 20: "Muito difícil" };
+const DIF_NIVEL = { 8: 2, 12: 2, 16: 3, 20: 4 };
 
-// Resultado do teste pelo total (e pelo número do dado: 20 é sempre extremo, 1 é sempre fracasso extremo)
-function nivelResultado(d20, total, dc) {
-  if (d20 === 20 || total >= dc + 10) return 4;
-  if (d20 === 1 || total <= dc - 10) return 0;
-  if (total >= dc + 5) return 3;
-  if (total >= dc) return 2;
+// Faixas do d20 a partir do valor (atributo + habilidade, de 1 a 100). Cada número do d20 vale 5.
+// Valor 50: 💀 até 5 · ❌ 6–9 · ✅ 10+ · 💪 15+ · 🌟 18+. Valor maior → as faixas descem (fica mais fácil).
+function faixasD20(valor) {
+  const normal = clamp(20 - Math.floor(valor / 5), 2, 20);
+  return { normal, bom: clamp(normal + 5, 2, 20), extremo: clamp(normal + 8, 2, 20), desastre: clamp(normal - 5, 1, 19) };
+}
+
+// Faixas do d100 (quanto MAIOR o número tirado, melhor). Com valor 50: Normal 50+, Bom 75+, Extremo 90+, até 25 = Fracasso extremo.
+// Valor maior → todas as faixas descem (fica mais fácil).
+function faixasD100(valor) {
+  const normal = clamp(100 - valor, 2, 100);
+  return { normal, bom: clamp(normal + 25, 2, 100), extremo: clamp(normal + 40, 2, 100), desastre: clamp(normal - 25, 1, 99) };
+}
+// Resultado: o maior número do dado (20, ou 100) é sempre extremo, 1 é sempre fracasso extremo
+function nivelResultado(d, f, lados = 20) {
+  if (d >= lados || d >= f.extremo) return 4;
+  if (d <= 1 || d <= f.desastre) return 0;
+  if (d >= f.bom) return 3;
+  if (d >= f.normal) return 2;
   return 1;
 }
 
 // Configurações de combate e níveis do mundo (com valores padrão)
 function cfgCombate(m) {
-  const c = { xpNivel: 100, pontosNivel: 2, atrMax: 10, ...(m.combate || {}) };
+  const c = { xpNivel: 100, pontosNivel: 10, atrMax: 100, ...(m.combate || {}) };
   // Evita valores que quebram as contas (ex.: campo apagado = 0)
   c.xpNivel = Math.max(10, Number(c.xpNivel) || 100);
-  c.pontosNivel = Math.max(1, Number(c.pontosNivel) || 2);
-  c.atrMax = Math.max(5, Number(c.atrMax) || 10);
+  c.pontosNivel = Math.max(1, Number(c.pontosNivel) || 10);
+  c.atrMax = clamp(Number(c.atrMax) || 100, 20, 200);
   return c;
 }
 // Regras de criação de personagem (nível 1), editáveis na aba Regras
+// Atributos de 1 a 100: todos começam em "atrBase" e o jogador distribui "pontosAtr"
+const CRIACAO_PADRAO = { pontosAtr: 120, atrBase: 20, atrMaxCriacao: 70, pontosHab: 60, habMaxCriacao: 40, vidaBase: 6, conPorVida: 5 };
 function cfgCriacao(m) {
-  const c = { pontosAtr: 8, atrMaxCriacao: 4, pontosHab: 6, habMaxCriacao: 3, vidaBase: 6, vidaPorCon: 3, ...(m.criacao || {}) };
+  const c = { ...CRIACAO_PADRAO, ...(m.criacao || {}) };
   for (const k of Object.keys(c)) c[k] = Math.max(0, Math.round(Number(c[k]) || 0));
-  c.atrMaxCriacao = Math.max(1, c.atrMaxCriacao);
+  c.atrBase = clamp(c.atrBase || 20, 1, 90);
+  c.atrMaxCriacao = clamp(Math.max(c.atrBase, c.atrMaxCriacao), 1, 200);
+  c.conPorVida = Math.max(1, c.conPorVida || 5);
   return c;
 }
 const atrCon = m => m.atributos.find(a => a.id === "constituicao") || m.atributos.find(a => /constitu|vigor/.test(norm(a.nome)));
-// Vida máxima = base + (pontos por Constituição) × Constituição. Sem Constituição no mundo, vale o máximo do rastreador.
+// Vida máxima = base + Constituição ÷ (Constituição por ponto de vida). Sem Constituição no mundo, vale o máximo do rastreador.
 function vidaMax(m, ficha) {
   const con = atrCon(m), c = cfgCriacao(m), v = rasVida(m);
   if (!con) return v ? v.max : 10;
-  return c.vidaBase + c.vidaPorCon * valAtr(ficha || {}, con);
+  return c.vidaBase + Math.floor(valAtr(ficha || {}, con) / c.conPorVida);
 }
 // Máximo de um rastreador para esta ficha (a Vida depende da Constituição)
 function maxRas(m, ficha, r) {
@@ -1881,7 +1965,7 @@ function maxRas(m, ficha, r) {
 function escalaVida(m) {
   const v = rasVida(m);
   if (!v) return 10;
-  return atrCon(m) ? vidaMax(m, { atributos: { [atrCon(m).id]: 2 } }) : Math.max(1, v.max - v.min);
+  return atrCon(m) ? vidaMax(m, { atributos: { [atrCon(m).id]: 40 } }) : Math.max(1, v.max - v.min);
 }
 // Enche a Vida até o máximo (personagem novo ou começo da aventura)
 function encherVida(m, ficha) {
@@ -1890,15 +1974,15 @@ function encherVida(m, ficha) {
   ficha.rastreadores = ficha.rastreadores || {};
   ficha.rastreadores[v.id] = maxRas(m, ficha, v);
 }
-// Pontos de criação já gastos (atributos acima de 1, habilidades acima de 0)
-const gastosAtr = (m, p) => m.atributos.reduce((s, a) => s + Math.max(0, valAtr(p, a) - 1), 0);
+// Pontos de criação já gastos (atributos acima da base, habilidades acima de 0)
+const gastosAtr = (m, p) => { const b = cfgCriacao(m).atrBase; return m.atributos.reduce((s, a) => s + Math.max(0, valAtr(p, a) - b), 0); };
 const gastosHab = (m, p) => m.habilidades.reduce((s, h) => s + Math.max(0, valHab(p, h)), 0);
 // Não deixa passar do limite de pontos nem do máximo de nível 1
 function limitarCriacao(m, p, tipo, id) {
   const c = cfgCriacao(m);
   const ehAtr = tipo === "atributos";
   const lista = ehAtr ? m.atributos : m.habilidades;
-  const base = ehAtr ? 1 : 0, maxIni = ehAtr ? c.atrMaxCriacao : c.habMaxCriacao, total = ehAtr ? c.pontosAtr : c.pontosHab;
+  const base = ehAtr ? c.atrBase : 0, maxIni = ehAtr ? c.atrMaxCriacao : c.habMaxCriacao, total = ehAtr ? c.pontosAtr : c.pontosHab;
   const valor = x => (ehAtr ? valAtr(p, x) : valHab(p, x));
   const outros = lista.filter(x => x.id !== id).reduce((s, x) => s + Math.max(0, valor(x) - base), 0);
   let v = clamp(Math.round(Number(p[tipo][id]) || base), base, maxIni);
@@ -1946,38 +2030,41 @@ function refPorNome(m, texto) {
   return a ? "a:" + a.id : null;
 }
 
-// Rola 1d20 + atributo + habilidade. "ficha" pode ser personagem, NPC ou {} (figurante: atributos 2)
+// 🎲 Rola 1d20. Valor = atributo + habilidade; quanto maior o valor, mais baixas ficam as faixas.
+// A dificuldade diz o resultado mínimo que precisa sair (abaixo dele, vira FRACASSO).
+// "ficha" pode ser personagem, NPC ou {} (figurante: pessoa comum, atributo 40)
 function rolar(m, ficha, t, quem) {
-  const d20 = 1 + Math.floor(Math.random() * 20);
+  const d = 1 + Math.floor(Math.random() * 20);
   quem = quem || ficha.nome || "?";
   let nome, atr = 0, hab = 0;
-  const partes = [{ rot: "🎲 d20", v: d20 }];
+  const partes = [];
   if (t.ref.startsWith("h:")) {
     const h = m.habilidades.find(x => x.id === t.ref.slice(2));
     const a = h && m.atributos.find(x => x.id === h.atributoId);
     hab = h ? valHab(ficha, h) : 0;
-    atr = a ? valAtr(ficha, a) : 0;
+    atr = a ? valAtr(ficha, a) : 40;
     nome = (h ? h.nome : "?") + (a ? ` (${a.nome})` : "");
-    if (a) partes.push({ rot: a.nome, v: atr });
+    partes.push({ rot: a ? a.nome : "Base", v: atr });
     partes.push({ rot: h ? h.nome : "?", v: hab });
   } else {
     const a = m.atributos.find(x => x.id === t.ref.slice(2));
-    atr = a ? valAtr(ficha, a) : 2;
+    atr = a ? valAtr(ficha, a) : 40;
     nome = a ? a.nome : "?";
     partes.push({ rot: nome, v: atr });
   }
-  const bonus = atr + hab, total = d20 + bonus;
-  const nomeDc = NOME_DC[t.dc] || t.dc;
-  const nivel = nivelResultado(d20, total, t.dc);
+  const nomeDc = NOME_DC[t.dc] || "Normal";
+  const precisa = DIF_NIVEL[t.dc] ?? 2;
+  const valor = Math.max(0, atr + hab);
+  const faixas = faixasD20(valor);
+  const bruto = nivelResultado(d, faixas, 20);          // o que saiu no dado
+  const nivel = bruto >= precisa ? bruto : Math.min(bruto, 1); // não alcançou o pedido pela dificuldade → fracasso
   const res = NIVEIS[nivel];
-  // Quanto precisa tirar no dado para cada resultado (atributos altos deixam o teste mais fácil)
-  const faixa = v => Math.min(20, Math.max(2, v - bonus));
-  const faixas = { normal: faixa(t.dc), bom: faixa(t.dc + 5), extremo: faixa(t.dc + 10) };
+  const ficou = bruto !== nivel ? `tirou ${NIVEIS[bruto]}, mas a dificuldade ${nomeDc} pedia ${NIVEIS[precisa]} → ${res}` : res;
   return {
     nivel,
-    dado: { quem, nome, d20, partes, total, dc: t.dc, nomeDc, res, nivel, faixas },
-    texto: `${quem}: teste de ${nome}, dificuldade ${nomeDc} (${t.dc})\n${partes.map(p => p.v).join(" + ")} = ${total} → ${res}`,
-    paraIa: `teste de ${nome} (dificuldade ${nomeDc}): resultado ${res}`,
+    dado: { sistema: "d20v", quem, nome, d20: d, partes, total: valor, dc: t.dc, nomeDc, precisa, bruto, res, nivel, faixas },
+    texto: `${quem}: teste de ${nome} (valor ${valor}), dificuldade ${nomeDc}\n🎲 d20: ${d} → ${ficou}`,
+    paraIa: `teste de ${nome} (dificuldade ${nomeDc}, precisava de ${NIVEIS[precisa]}): ${bruto !== nivel ? `tirou ${NIVEIS[bruto]}, então o resultado final é ` : "resultado "}${res}`,
   };
 }
 
@@ -2143,7 +2230,7 @@ async function gerarRegras(m, pedido = "") {
   const instr = `Você está ajudando a criar as regras de um RPG de mesa para este mundo:
 ${resumoMundo(m)}
 ${pedido ? `\nPEDIDO DO JOGADOR: ${corta(pedido, 800)}\n` : ""}
-Os testes funcionam assim: 1d20 + atributo (1 a 5) + habilidade (0 a 5) contra uma dificuldade.
+Os testes funcionam assim: atributo (1 a 100) + habilidade (0 a 100) formam o valor, e rola-se 1d20 (quanto maior, melhor; o valor decide as faixas).
 Crie regras que combinem com o tema. Responda EXATAMENTE neste formato, um por linha, sem mais nada:
 ATRIBUTO: Nome | descrição curta
 HABILIDADE: Nome | Nome do atributo que ela usa | descrição curta
@@ -2462,6 +2549,417 @@ async function comIa(btn, rotulo, fn) {
   finally { E.trabalhando = false; Dados.salvar(); render(); }
 }
 
+// ================= 🌐 Multiplayer (salas do modo duelo) =================
+// O anfitrião roda tudo; os convidados veem a partida e mandam as ações dos lutadores deles.
+const ACOES_CONVIDADO = ["agir", "reagir", "sairSala", "pronto", "sugerirLutador",
+  "novoLutador", "editarLutador", "cancelarLutador", "salvarLutador", "escolherLutador", "apagarLutador"];
+// Um "crachá" por ABA do navegador (assim dá para testar com duas janelas no mesmo computador;
+// recarregar a mesma aba mantém o crachá e o lutador continua sendo seu)
+const ID_JOGADOR = (() => {
+  try {
+    let id = sessionStorage.getItem("rpgMestreIA.jogadorId");
+    if (!id) { id = "j" + Math.random().toString(36).slice(2, 12); sessionStorage.setItem("rpgMestreIA.jogadorId", id); }
+    return id;
+  } catch { return "j" + Math.random().toString(36).slice(2, 12); }
+})();
+
+// ----- 🧙 Lutadores salvos e quem escolheu qual -----
+// m.sessao.lobby.escolhas = { idDoJogador: idDoLutador, anfitriao: idDoLutador }
+const HOST = "anfitriao";
+const meuId = () => (E.convidado ? E.convidado.jogadorId : HOST);
+function escolhas(m) {
+  m.sessao.lobby = m.sessao.lobby || { prontos: {} };
+  m.sessao.lobby.prontos = m.sessao.lobby.prontos || {};
+  return (m.sessao.lobby.escolhas = m.sessao.lobby.escolhas || {});
+}
+const quemEscolheu = (m, pcId) => Object.keys(escolhas(m)).find(k => escolhas(m)[k] === pcId);
+const duelando = m => !!(m && m.sessao.duelo && !m.sessao.duelo.fim && m.sessao.mensagens.length);
+const jogadoresSala = () => (E.convidado ? E.convidado.jogadores || [] : Object.values((E.sala && E.sala.jogadores) || {}));
+const nomeJogador = id => (id === HOST ? "o anfitrião" : (jogadoresSala().find(j => j.id === id) || {}).nome || "outro jogador");
+
+// Quem controla este lutador nesta tela? (quem selecionou ele no lobby; sem sala, o anfitrião controla todos)
+function controlaPc(pc, m = mundo()) {
+  if (!pc || !m) return false;
+  if (E.convidado) return escolhas(m)[E.convidado.jogadorId] === pc.id;
+  if (!E.sala) return true;
+  const q = quemEscolheu(m, pc.id);
+  return !q || q === HOST;
+}
+const nomeDono = (pc, m) => {
+  const q = pc && quemEscolheu(m, pc.id);
+  return !q || q === HOST ? "o anfitrião" : nomeJogador(q);
+};
+
+// ----- Anfitrião -----
+// Foto da partida para mandar aos convidados (sem coisas pesadas ou que só o anfitrião precisa)
+function fotoSala() {
+  const m = Dados.mundos.find(x => x.id === E.sala.mundoId);
+  if (!m) return null;
+  const leve = { ...m, lore: [], itens: [], historia: "", pedidoIa: "", sessao: { ...m.sessao, mensagens: m.sessao.mensagens.slice(-80) } };
+  const foto = { v: 1, codigo: E.sala.codigo, t: Date.now(), trabalhando: E.trabalhando || "", jogadores: Object.values(E.sala.jogadores), mundo: leve };
+  // Tira as "fotos" de desfazer (antes) e imagens guardadas dentro do jogo (data:...), que deixariam a mensagem enorme
+  return JSON.stringify(foto, (k, v) => (k === "antes" ? undefined : typeof v === "string" && v.startsWith("data:") && v.length > 3000 ? "" : v));
+}
+let tPublicar = null;
+function publicarSala() {
+  if (!E.sala) return;
+  clearTimeout(tPublicar);
+  tPublicar = setTimeout(() => { const f = fotoSala(); if (f) Sala.publicarEstado(f); }, 250);
+}
+// De vez em quando manda de novo (para quem entra saber que o anfitrião continua aqui)
+setInterval(() => { if (E.sala) publicarSala(); }, 30000);
+
+// O anfitrião recebe e confere o que um convidado quer fazer
+function processarAcaoRemota(d) {
+  if (!E.sala || !d || !d.jogadorId || d.jogadorId === ID_JOGADOR) return;
+  const m = Dados.mundos.find(x => x.id === E.sala.mundoId);
+  if (!m) return;
+  const novo = !E.sala.jogadores[d.jogadorId];
+  E.sala.jogadores[d.jogadorId] = { id: d.jogadorId, nome: corta(String(d.nome || "Jogador").trim() || "Jogador", 30), visto: Date.now() };
+  const aviso = texto => Sala.avisar(d.jogadorId, texto);
+  const s = m.sessao, duelo = s.duelo;
+
+  const esc_ = escolhas(m), j = E.sala.jogadores[d.jogadorId];
+  if (d.tipo === "oi") {
+    // Quem volta para a sala recupera o lutador que tinha criado (se ninguém pegou)
+    if (!esc_[d.jogadorId]) {
+      const seu = m.personagens.find(p => p.donoId === d.jogadorId && !quemEscolheu(m, p.id));
+      if (seu) esc_[d.jogadorId] = seu.id;
+    }
+    if (novo) { addMsg(m, { tipo: "sistema", texto: `🌐 ${j.nome} entrou na sala.` }); Efeitos.aviso(`🌐 ${j.nome} entrou!`); render(); }
+    else publicarSala();
+    return;
+  }
+  if (d.tipo === "lutador") {
+    if (duelando(m)) return aviso("Espere este duelo acabar para criar ou mudar lutadores.");
+    const f = d.ficha || {};
+    const nome = corta(String(f.nome || "").trim(), 40);
+    if (!nome) return aviso("Dê um nome ao lutador.");
+    let p = d.pcId ? m.personagens.find(x => x.id === d.pcId) : null;
+    if (d.pcId && (!p || p.donoId !== d.jogadorId)) return aviso("Você só pode editar os lutadores que você criou.");
+    const eraNovo = !p;
+    if (!p) { p = Dados.novoPersonagem(m); Object.assign(p, { donoId: d.jogadorId, criadoPor: j.nome }); m.personagens.push(p); }
+    const aparenciaAntes = p.aparencia;
+    Object.assign(p, { nome, conceito: corta(String(f.conceito || ""), 200), aparencia: corta(String(f.aparencia || ""), 600), historia: corta(String(f.historia || ""), 1200) });
+    m.atributos.forEach(a => (p.atributos[a.id] = Number(f.atributos && f.atributos[a.id]) || 1));
+    m.habilidades.forEach(h => (p.habilidades[h.id] = Number(f.habilidades && f.habilidades[h.id]) || 0));
+    equilibrarFicha(m, p); // mesmos pontos de todo mundo, nem mais nem menos
+    p.morto = false;
+    if (eraNovo) esc_[d.jogadorId] = p.id; // quem cria já fica com ele selecionado
+    if (esc_[d.jogadorId] === p.id) s.lobby.prontos[d.jogadorId] = false; // mudou o lutador: marca "pronto" de novo
+    addMsg(m, { tipo: "sistema", texto: `${eraNovo ? "🧙 Novo lutador salvo" : "✏️ Lutador atualizado"}: ${p.nome} (por ${j.nome})` });
+    Dados.salvar();
+    if (p.aparencia && (!p.retrato || p.aparencia !== aparenciaAntes)) retratoAuto(m, p);
+    render();
+    return aviso(eraNovo ? `✅ ${p.nome} foi salvo e já está selecionado!` : `✅ ${p.nome} atualizado!`);
+  }
+  if (d.tipo === "escolher") {
+    if (duelando(m)) return aviso("Espere este duelo acabar para trocar de lutador.");
+    if (!d.pcId) { delete esc_[d.jogadorId]; s.lobby.prontos[d.jogadorId] = false; render(); return; }
+    const p = m.personagens.find(x => x.id === d.pcId);
+    if (!p) return aviso("Esse lutador não existe mais.");
+    const q = quemEscolheu(m, p.id);
+    if (q && q !== d.jogadorId && (q === HOST || jogadorAtivo(q))) return aviso(`${p.nome} já foi escolhido por ${nomeJogador(q)}.`);
+    if (q && q !== d.jogadorId) delete esc_[q]; // quem tinha escolhido saiu da sala
+    esc_[d.jogadorId] = p.id;
+    s.lobby.prontos[d.jogadorId] = false;
+    Dados.salvar();
+    render();
+    return;
+  }
+  if (d.tipo === "apagar") {
+    if (duelando(m)) return aviso("Espere este duelo acabar.");
+    const p = m.personagens.find(x => x.id === d.pcId);
+    if (!p || p.donoId !== d.jogadorId) return aviso("Você só pode apagar os lutadores que você criou.");
+    apagarDoLobby(m, p);
+    addMsg(m, { tipo: "sistema", texto: `🗑️ ${j.nome} apagou o lutador ${p.nome}.` });
+    Dados.salvar();
+    render();
+    return;
+  }
+  if (d.tipo === "sugerir") {
+    // A IA do anfitrião ajuda o convidado a montar o lutador (um pedido por vez para cada jogador)
+    E.sala.pedindoIa = E.sala.pedindoIa || {};
+    if (E.sala.pedindoIa[d.jogadorId]) return;
+    E.sala.pedindoIa[d.jogadorId] = true;
+    const f = d.ficha && typeof d.ficha === "object" ? d.ficha : {};
+    const ficha = { nome: corta(String(f.nome || ""), 40), conceito: corta(String(f.conceito || ""), 200), aparencia: corta(String(f.aparencia || ""), 600),
+      historia: corta(String(f.historia || ""), 1200), atributos: { ...(f.atributos || {}) }, habilidades: { ...(f.habilidades || {}) } };
+    sugerirFichaLutador(m, ficha)
+      .then(sug => Sala.responder(d.jogadorId, { ficha: sug }))
+      .catch(e => Sala.responder(d.jogadorId, { erroIa: e.cancelado ? "O pedido para a IA foi cancelado." : "A IA não conseguiu agora: " + e.message }))
+      .finally(() => { if (E.sala) delete E.sala.pedindoIa[d.jogadorId]; });
+    return;
+  }
+  if (d.tipo === "pronto") {
+    if (duelando(m)) return;
+    if (!esc_[d.jogadorId]) return aviso("Selecione um lutador antes de marcar pronto.");
+    s.lobby.prontos[d.jogadorId] = !!d.valor;
+    if (d.valor) Efeitos.aviso(`✅ ${j.nome} está pronto!`);
+    Dados.salvar();
+    render();
+    return;
+  }
+  if (d.tipo === "agir") {
+    if (!duelando(m)) return aviso("O duelo ainda não começou.");
+    if (E.trabalhando) return aviso("Espere: o mestre ainda está narrando.");
+    const p = m.personagens.find(x => x.id === d.pcId);
+    if (!p || esc_[d.jogadorId] !== p.id) return aviso("Esse lutador não é seu.");
+    if (duelo.atual !== p.id) return aviso("Ainda não é a sua vez.");
+    // Faz a jogada como se fosse aqui
+    Object.assign(E, { mundoId: m.id, tela: "jogo", teste: "auto", rascunho: corta(String(d.texto || ""), 1000) });
+    s.ativo = m.personagens.indexOf(p);
+    return A.agir();
+  }
+  if (d.tipo === "reagir") {
+    const a = s.ataques && s.ataques[0];
+    const alvo = a && m.personagens.find(x => x.id === a.alvoId);
+    if (!a || a.nivelAtk == null || !alvo || esc_[d.jogadorId] !== alvo.id) return aviso("Não tem nenhum ataque esperando a sua reação.");
+    if (E.trabalhando) return aviso("Espere: o mestre ainda está narrando.");
+    Object.assign(E, { mundoId: m.id, tela: "jogo" });
+    return A.reagir({ r: d.r });
+  }
+}
+
+// Caixinha da sala (anfitrião), em cima dos controles do duelo
+function caixaSala(m) {
+  if (E.convidado) return "";
+  if (!E.sala || E.sala.mundoId !== m.id) {
+    return `<div class="caixa-sala"><button class="aba" data-a="criarSala" ${E.sala ? "disabled" : ""}>🌐 Criar sala online</button>
+      <span class="sub">${E.sala ? "Você já tem uma sala aberta em outro mundo." : "Seus amigos entram com um código e jogam com os próprios lutadores."}</span></div>`;
+  }
+  const js = Object.values(E.sala.jogadores);
+  return `<div class="caixa-sala ativa">🌐 Sala online: <b class="codigo-sala">${E.sala.codigo}</b>
+    <button class="mini aba" data-a="copiarCodigo" title="Copiar o código">📋</button>
+    <span class="sub">${js.length ? "Jogadores: " + js.map(j => esc(j.nome) + (Date.now() - j.visto > 75000 ? " (saiu?)" : "")).join(", ") : "Mande o código para seus amigos (eles clicam em 🌐 Entrar numa sala)."}</span>
+    <span class="espaco"></span><button class="mini perigo" data-a="fecharSala">Fechar sala</button></div>`;
+}
+
+// ----- Convidado -----
+function aoEstadoConvidado(d) {
+  const c = E.convidado;
+  if (!c || !d) return;
+  if (d.fechada) { c.fechada = true; c.mundo = null; render(); return; }
+  if (!d.mundo) return;
+  Object.assign(c, { mundo: d.mundo, jogadores: d.jogadores || [], trabalhandoHost: d.trabalhando || "", t: d.t || Date.now(), fechada: false });
+  if (c.animando) { c.pendente = true; return; } // espera o dado terminar de girar
+  // Janela escondida (atrás de outra janela ou em outra aba): o navegador pausa as animações.
+  // Guarda a novidade e mostra tudo (com animação) quando a janela aparecer de novo.
+  if (document.hidden) { c.esperandoVer = true; return; }
+  mostrarConvidado();
+}
+document.addEventListener("visibilitychange", () => {
+  const c = E.convidado;
+  if (!document.hidden && c && c.esperandoVer && !c.animando) {
+    c.esperandoVer = false;
+    setTimeout(mostrarConvidado, 150); // um instantinho para a janela terminar de aparecer
+  }
+});
+function mostrarConvidado() {
+  const c = E.convidado;
+  if (!c || !c.mundo) return render();
+  c.pendente = false;
+  c.esperandoVer = false;
+  const ms = c.mundo.sessao.mensagens;
+  const novos = ms.filter(x => !c.vistos.has(x.id));
+  ms.forEach(x => c.vistos.add(x.id));
+  const dado = c.iniciado ? novos.filter(x => x.tipo === "dado" && x.dado).pop() : null; // na entrada não anima o que já passou
+  // 💥 Efeitos que no anfitrião acontecem na hora: aqui são descobertos pelas mensagens novas
+  const fx = [];
+  if (c.iniciado) {
+    novos.filter(x => x.tipo === "sistema").forEach(x => {
+      const t = x.texto || "";
+      if (/CONTRA-ATACOU/.test(t)) fx.push(() => Efeitos.golpe("contra"));
+      else if (/ESQUIVOU/.test(t)) fx.push(() => Efeitos.golpe("esquiva"));
+      else if (/DEFENDEU/.test(t)) fx.push(() => Efeitos.golpe("defesa"));
+      else if (/sofreu \d+ de dano/.test(t)) fx.push(() => Efeitos.golpe("dano"));
+      if (/🏆/.test(t)) fx.push(() => { Efeitos.nivel(); Efeitos.aviso(t.replace(/\n.*/s, "").slice(0, 40)); });
+      if (/entrou na sala|Novo lutador salvo/.test(t)) fx.push(() => Efeitos.aviso(t.slice(0, 40)));
+    });
+  }
+  // 💀 Quem acabou de morrer (para o efeito de morte no cartão)
+  c.mortos = c.mortos || new Set();
+  [...c.mundo.personagens, ...c.mundo.npcs].forEach(x => {
+    if (x.morto && !c.mortos.has(x.id)) { c.mortos.add(x.id); if (c.iniciado) (E.fxMorte = E.fxMorte || []).push(x.id); }
+    if (!x.morto) c.mortos.delete(x.id);
+  });
+  c.iniciado = true;
+  E.trabalhando = c.trabalhandoHost || false; // mostra o "⏳" do anfitrião e trava os botões enquanto isso
+  const tocar = () => fx.forEach(f => { try { f(); } catch {} });
+  if (dado && E.tela === "salaConvidado") {
+    E.rolando = dado.id;
+    c.animando = true;
+    render();
+    animarDado(dado).then(() => { c.animando = false; if (c.pendente) mostrarConvidado(); else render(); tocar(); });
+  } else { render(); tocar(); }
+}
+// Rascunho da ficha que está sendo montada nesta tela (convidado ou anfitrião)
+const rascunhoLutador = () => (E.convidado ? E.convidado.rascunhoFicha : E.rascunhoHost);
+function lutadorEmBranco(m, nome = "") {
+  const f = { nome, conceito: "", aparencia: "", historia: "", atributos: {}, habilidades: {} };
+  m.atributos.forEach(a => (f.atributos[a.id] = cfgCriacao(m).atrBase));
+  m.habilidades.forEach(h => (f.habilidades[h.id] = 0));
+  return f;
+}
+const fichaParaRascunho = p => ({ nome: p.nome, conceito: p.conceito, aparencia: p.aparencia, historia: p.historia, atributos: { ...p.atributos }, habilidades: { ...p.habilidades } });
+
+// ✨ A IA completa a ficha de um lutador (só os campos vazios; e os pontos, se ninguém mexeu neles ainda)
+async function sugerirFichaLutador(m, f) {
+  const vazio = k => !String(f[k] || "").trim();
+  const semPontos = gastosAtr(m, f) === 0 && gastosHab(m, f) === 0;
+  const instr = `Você está ajudando um jogador a criar um LUTADOR para duelos nesta arena:
+${resumoMundo(m)}
+
+O QUE O JOGADOR JÁ ESCREVEU (respeite e use como base):
+Nome: ${f.nome || "(vazio)"}
+Conceito: ${f.conceito || "(vazio)"}
+Aparência: ${f.aparencia || "(vazio)"}
+Personalidade e história: ${f.historia || "(vazio)"}
+
+Complete o lutador de forma criativa, marcante e coerente com a arena. Português do Brasil. Responda EXATAMENTE neste formato, sem mais nada:
+NOME: o nome (e um apelido de lutador, se combinar)
+CONCEITO: estilo de luta e arma, numa linha
+APARÊNCIA: 2 frases bem visuais (corpo, rosto, cabelo, roupa, arma)
+HISTÓRIA: 2 a 3 frases: personalidade, jeito de falar e por que luta
+${semPontos ? formatoStats(m) : ""}`;
+  const r = lerCampos(await Api.texto(instr), ["nome", "conceito", "aparencia", "historia", "atributos", "habilidades", "rastreadores"]);
+  const limpa = s => String(s || "").replace(/^["'*]+|["'*]+$/g, "").trim();
+  const out = { atributos: { ...f.atributos }, habilidades: { ...f.habilidades } };
+  if (vazio("nome") && r.nome) out.nome = limpa(linhas(r.nome)[0]).slice(0, 40);
+  ["conceito", "aparencia", "historia"].forEach(k => { if (vazio(k) && r[k]) out[k] = limpa(r[k]); });
+  if (semPontos && (r.atributos || r.habilidades)) {
+    const tmp = { atributos: {}, habilidades: {}, rastreadores: {} };
+    aplicarStats(m, tmp, [r.atributos, r.habilidades].filter(Boolean).join("\n"));
+    equilibrarFicha(m, tmp); // sempre exatamente os pontos da arena
+    out.atributos = tmp.atributos;
+    out.habilidades = tmp.habilidades;
+  }
+  return out;
+}
+// Junta a sugestão no rascunho, sem apagar o que a pessoa escreveu enquanto a IA pensava
+function juntarSugestao(f, s) {
+  ["nome", "conceito", "aparencia", "historia"].forEach(k => { if (s[k] && !String(f[k] || "").trim()) f[k] = s[k]; });
+  if (s.atributos) f.atributos = { ...s.atributos };
+  if (s.habilidades) f.habilidades = { ...s.habilidades };
+}
+
+// ----- 🏠 Sala de espera (antes da partida) -----
+const jogadorAtivo = id => !!(E.sala && E.sala.jogadores[id] && Date.now() - E.sala.jogadores[id].visto < 75000);
+// Tira um lutador da lista (e da escolha de quem estava com ele)
+function apagarDoLobby(m, p) {
+  m.personagens = m.personagens.filter(x => x !== p);
+  const e = escolhas(m);
+  Object.keys(e).forEach(k => { if (e[k] === p.id) { delete e[k]; delete m.sessao.lobby.prontos[k]; } });
+}
+// 🏠 LOBBY: quem está na sala + lutadores salvos (cada jogador seleciona um) + pronto / começar
+function painelEspera(m, dis) {
+  const host = !E.convidado, eu = meuId();
+  const esc_ = escolhas(m), prontos = m.sessao.lobby.prontos;
+  const jogadores = jogadoresSala();
+  const nomePc = id => { const p = m.personagens.find(x => x.id === id); return p ? p.nome : ""; };
+  const editando = host ? E.editandoHost : E.convidado.editando;
+  const npcs = m.npcs.filter(n => n.lutador && n.nome);
+
+  // 👥 Quem está na sala
+  const linhaHost = `<li><span class="quem">👑 ${host ? "Você (anfitrião)" : "Anfitrião"}</span>
+    <span>${esc_[HOST] ? `<b>${esc(nomePc(esc_[HOST]))}</b>` : `<span class="sub">sem lutador (só assiste)</span>`}</span>
+    <span class="status ok">👑</span></li>`;
+  const linhas = jogadores.map(j => {
+    const p = esc_[j.id] && nomePc(esc_[j.id]);
+    const saiu = host && !jogadorAtivo(j.id);
+    const pronto = !!prontos[j.id] && p;
+    return `<li class="${saiu ? "saiu" : ""}"><span class="quem">🌐 ${esc(j.nome)}${!host && j.id === eu ? " (você)" : ""}</span>
+      <span>${p ? `<b>${esc(p)}</b>` : `<span class="sub">escolhendo o lutador...</span>`}</span>
+      <span class="status ${pronto ? "ok" : ""}">${saiu ? "📴 saiu?" : pronto ? "✅ Pronto" : "⏳ não está pronto"}</span></li>`;
+  }).join("");
+  const linhaNpcs = npcs.length ? `<li><span class="quem">🤖 NPCs</span><span>${npcs.map(n => esc(n.nome)).join(", ")}</span><span class="status ok">✅</span></li>` : "";
+
+  // 🧙 Lutadores salvos
+  const cards = m.personagens.filter(p => p.nome.trim()).map(p => {
+    const q = quemEscolheu(m, p.id), meu = q === eu, ocupado = q && !meu;
+    const podeMexer = host || p.donoId === eu;
+    const criador = p.criadoPor || (p.donoId ? "um jogador" : "anfitrião");
+    return `<div class="lutador-card ${meu ? "meu" : ""} ${ocupado ? "ocupado" : ""}">
+      ${p.retrato ? `<img src="${esc(p.retrato)}" alt="">` : `<div class="sem-foto">${esc(p.nome.trim().charAt(0).toUpperCase())}</div>`}
+      <div class="lc-info"><b>${esc(p.nome)}</b>
+        <div class="sub">${esc(corta(p.conceito, 80))}</div>
+        <div class="sub ini-atr">${esc(m.atributos.map(a => `${a.nome.slice(0, 3)} ${valAtr(p, a)}`).join(" · "))}</div>
+        <div class="sub">criado por ${esc(criador)}</div></div>
+      <div class="lc-acoes">
+        ${meu ? `<button class="aba ativa" data-a="escolherLutador" data-id="" title="Clique para tirar a seleção">✔ Selecionado</button>`
+          : ocupado ? `<span class="sub">🔒 com ${esc(nomeJogador(q))}</span>`
+          : `<button data-a="escolherLutador" data-id="${p.id}" ${dis}>Selecionar</button>`}
+        ${podeMexer ? `<button class="mini aba" data-a="editarLutador" data-id="${p.id}" title="Editar" ${dis}>✏️</button><button class="mini perigo" data-a="apagarLutador" data-id="${p.id}" title="Apagar" ${dis}>🗑️</button>` : ""}
+      </div></div>`;
+  }).join("");
+  const form = editando ? formLutador(m, host ? E.rascunhoHost : E.convidado.rascunhoFicha, { titulo: editando === "novo" ? "🧙 Criar lutador" : "✏️ Editar lutador" }) : "";
+  const novo = editando ? "" : `<button class="lutador-card novo" data-a="novoLutador" ${dis}><span>➕</span>Criar lutador</button>`;
+
+  // Rodapé: pronto (convidado) ou começar (anfitrião)
+  const ativos = jogadores.filter(j => !host || jogadorAtivo(j.id));
+  const nProntos = ativos.filter(j => prontos[j.id] && esc_[j.id]).length;
+  let rodape;
+  if (host) {
+    const todos = nProntos === ativos.length;
+    rodape = `<div class="acoes-principais rodape-lobby"><span class="sub">${ativos.length ? `${nProntos} de ${ativos.length} jogador(es) pronto(s)` : "Mande o código da sala para seus amigos entrarem."}</span>
+      <span class="espaco"></span>
+      <button class="grande ${todos ? "" : "aba"}" data-a="comecarDuelo" ${dis}>${todos ? "⚔️ Começar a partida" : "⚔️ Começar mesmo assim"}</button></div>`;
+  } else {
+    const pronto = !!prontos[eu];
+    rodape = `<div class="acoes-principais rodape-lobby">${esc_[eu]
+      ? `<button class="grande ${pronto ? "aba" : ""}" data-a="pronto">${pronto ? "❌ Não estou pronto" : "✅ Estou pronto!"}</button>
+         <span class="sub">Lutando com <b>${esc(nomePc(esc_[eu]))}</b>. Quando todos estiverem prontos, o anfitrião começa a partida.</span>`
+      : `<span class="sub">👉 Crie um lutador ou selecione um da lista para poder marcar "pronto".</span>`}</div>`;
+  }
+  return `<div class="sala-espera"><h3>🏠 Lobby</h3>
+    <div class="lobby">
+      <div class="lobby-sala"><h4>👥 Na sala</h4><ul class="lista-espera">${linhaHost}${linhas}${linhaNpcs}</ul></div>
+      <div class="lobby-lutadores"><h4>🧙 Lutadores salvos</h4>${form}<div class="grade-lutadores">${novo}${cards}</div></div>
+    </div>${rodape}</div>`;
+}
+
+// Ficha de lutador (convidado manda para o anfitrião; anfitrião salva direto)
+function formLutador(m, f = rascunhoLutador(), o = {}) {
+  const c = E.convidado || {}, cr = cfgCriacao(m);
+  o = { acao: "salvarLutador", cancelar: "cancelarLutador", titulo: "⚔️ Monte o seu lutador", ...o };
+  const gA = gastosAtr(m, f), gH = gastosHab(m, f);
+  const pensando = E.convidado ? E.convidado.pedindoIa : E.trabalhando === "a IA está montando o lutador";
+  return `<div class="card form-lutador">
+    <div class="rot"><h3>${o.titulo}</h3>
+      <button class="ia" data-a="sugerirLutador" ${pensando ? "disabled" : ""} title="A IA preenche os campos vazios (e distribui os pontos, se você ainda não mexeu neles)">${pensando ? "⏳ a IA está pensando..." : "✨ Completar com IA"}</button></div>
+    <p class="sub">Todos os lutadores têm os mesmos pontos: ${cr.pontosAtr} de atributos (até ${cr.atrMaxCriacao} em cada) e ${cr.pontosHab} de habilidades (até ${cr.habMaxCriacao} em cada). Pontos que sobrarem são colocados sozinhos no que você tiver de mais forte.</p>
+    <div class="campo"><div class="rot"><label>Nome</label></div><input data-cv="nome" value="${esc(f.nome)}" placeholder="Ex.: Akira, a Lâmina Rubra"></div>
+    <div class="campo"><div class="rot"><label>Conceito / estilo de luta</label></div><input data-cv="conceito" value="${esc(f.conceito)}" placeholder="Ex.: samurai veloz que luta com duas espadas"></div>
+    <div class="campo"><div class="rot"><label>Aparência (vira o retrato)</label></div><textarea data-cv="aparencia" rows="2">${esc(f.aparencia)}</textarea></div>
+    <div class="campo"><div class="rot"><label>Personalidade e história</label></div><textarea data-cv="historia" rows="2">${esc(f.historia)}</textarea></div>
+    <h4>Atributos · <span class="pts" id="pts-cv-atr">${textoPontos(cr.pontosAtr - gA)}</span></h4>
+    <div class="nums">${m.atributos.map(a => `<label class="num">${esc(a.nome)}<input type="number" data-cv="atributos.${a.id}" value="${valAtr(f, a)}" min="${cr.atrBase}" max="${cr.atrMaxCriacao}" step="5"></label>`).join("")}</div>
+    <h4>Habilidades · <span class="pts" id="pts-cv-hab">${textoPontos(cr.pontosHab - gH)}</span></h4>
+    <div class="nums">${m.habilidades.map(h => `<label class="num">${esc(h.nome)}<input type="number" data-cv="habilidades.${h.id}" value="${valHab(f, h)}" min="0" max="${cr.habMaxCriacao}"></label>`).join("")}</div>
+    <div class="acoes-principais"><button class="grande" data-a="${o.acao}">⚔️ Salvar lutador</button>
+      ${o.cancelar ? `<button class="aba" data-a="${o.cancelar}">Cancelar</button>` : ""}</div>
+  </div>`;
+}
+function telaConvidado() {
+  const c = E.convidado;
+  if (!c) return "";
+  const velho = c.t && Date.now() - c.t > 80000;
+  const topo = `<nav class="nav"><span class="pilula">🌐 Sala <b>${esc(c.codigo)}</b></span><span class="sub">você: <b>${esc(c.nome)}</b></span>
+    ${c.mundo ? `<strong class="titulo-mundo">${esc(c.mundo.nome)}</strong>` : ""}<span class="espaco"></span>
+    <button class="perigo" data-a="sairSala">🚪 Sair da sala</button></nav>
+    ${velho ? `<p class="aviso">⚠️ O anfitrião não dá sinal há algum tempo. Talvez ele tenha fechado o jogo.</p>` : ""}`;
+  if (c.fechada) return topo + `<div class="card"><h3>🚪 A sala foi fechada</h3><p>O anfitrião fechou esta sala. Clique em "Sair da sala".</p></div>`;
+  const m = c.mundo;
+  if (!m) return topo + `<div class="card"><h3>⏳ Conectando na sala ${esc(c.codigo)}...</h3><p class="sub">Se demorar, confira o código e se o anfitrião está com a sala aberta (ele precisa estar com o jogo aberto).</p></div>`;
+  // Sem duelo acontecendo: o lobby (criar, salvar e selecionar lutadores; marcar pronto)
+  // (depois que um duelo termina, fica na tela da vitória até o anfitrião voltar para o lobby ou pedir revanche)
+  if (!m.sessao.duelo) return topo + `<div class="card">${painelEspera(m, E.trabalhando ? "disabled" : "")}</div>`;
+  const meuPc = escolhas(m)[c.jogadorId];
+  const aviso = !meuPc || !m.sessao.duelo.ordem.some(o => o.id === meuPc)
+    ? `<p class="aviso">👀 Você está assistindo este duelo. Quando ele acabar, você volta para o lobby.</p>` : "";
+  return topo + aviso + telaJogo(m);
+}
+
 // ================= Ações dos botões =================
 const A = {
   cancelarIa() {
@@ -2514,6 +3012,192 @@ const A = {
     rodarCriacao(m, passos, pedido, qtd);
   },
 
+  // 🌐 Anfitrião: abre uma sala online para o mundo de combate atual
+  criarSala() {
+    const m = mundo();
+    if (!ehArena(m)) { alert("Por enquanto, o multiplayer funciona só no ⚔️ Mundo de combate."); return; }
+    if (E.sala) { alert("Você já tem uma sala aberta."); return; }
+    const s = m.sessao;
+    if (s.duelo && !s.duelo.fim && s.mensagens.length && !confirm("Abrir a sala online encerra o duelo atual e volta para a sala de espera. Continuar?")) return;
+    // Começa na sala de espera: ninguém está lutando, ninguém está pronto
+    Object.assign(s, { duelo: null, ataques: [], resultadosCombate: [], lobby: { prontos: {} } });
+    const codigo = Sala.criar();
+    E.sala = { codigo, mundoId: m.id, jogadores: {} };
+    addMsg(m, { tipo: "sistema", texto: `🌐 Sala online aberta! Código: ${codigo}\nSeus amigos abrem o jogo, clicam em "🌐 Entrar numa sala" e digitam esse código. Todos montam o lutador e marcam "✅ Pronto".` });
+    Dados.salvar();
+    render();
+  },
+  fecharSala() {
+    if (!E.sala || !confirm("Fechar a sala online? Os convidados saem da partida.")) return;
+    const m = Dados.mundos.find(x => x.id === E.sala.mundoId);
+    Sala.sair();
+    E.sala = null;
+    if (m) { addMsg(m, { tipo: "sistema", texto: "🌐 Sala online fechada." }); Dados.salvar(); }
+    render();
+  },
+  copiarCodigo() {
+    if (!E.sala) return;
+    try { navigator.clipboard.writeText(E.sala.codigo); Efeitos.aviso("📋 Código copiado!"); }
+    catch { prompt("Copie o código da sala:", E.sala.codigo); }
+  },
+  // 🌐 Convidado: entra na sala de alguém
+  entrarSala() {
+    if (E.sala) { alert("Você está com uma sala aberta como anfitrião. Feche ela antes de entrar na sala de outra pessoa."); return; }
+    const cod = Sala.limparCodigo(prompt("Código da sala (o anfitrião te passa, ex.: LOBO-4821):") || "");
+    if (!/^[A-Z]{4}-\d{4}$/.test(cod)) { if (cod) alert("Código inválido. Ele tem 4 letras e 4 números, ex.: LOBO-4821."); return; }
+    let nomeSalvo = "";
+    try { nomeSalvo = localStorage.getItem("rpgMestreIA.nomeJogador") || ""; } catch {}
+    const nome = (prompt("Seu nome (os outros jogadores vão ver):", nomeSalvo) || "").trim().slice(0, 30);
+    if (!nome) return;
+    try { localStorage.setItem("rpgMestreIA.nomeJogador", nome); } catch {}
+    E.convidado = { codigo: cod, jogadorId: ID_JOGADOR, nome, mundo: null, vistos: new Set(), jogadores: [] };
+    Object.assign(E, { tela: "salaConvidado", rascunho: "", trabalhando: false });
+    Sala.entrar(cod, ID_JOGADOR);
+    // Diz "oi" ao entrar e de vez em quando (o anfitrião sabe que você continua aqui)
+    const oi = () => E.convidado && Sala.enviarAcao({ tipo: "oi", jogadorId: ID_JOGADOR, nome });
+    setTimeout(oi, 1500);
+    E.convidado.tOi = setInterval(oi, 25000);
+    render();
+  },
+  sairSala() {
+    if (!E.convidado) return;
+    if (!confirm("Sair da sala?")) return;
+    clearInterval(E.convidado.tOi);
+    Sala.sair();
+    E.convidado = null;
+    Object.assign(E, { tela: "mundos", trabalhando: false, rascunho: "", rolando: null });
+    render();
+  },
+  // ✨ Completar o lutador com IA (convidado pede para o anfitrião; anfitrião faz aqui mesmo)
+  sugerirLutador() {
+    const m = mundo(), f = rascunhoLutador();
+    if (!m || !f) return;
+    const completo = ["nome", "conceito", "aparencia", "historia"].every(k => String(f[k] || "").trim()) && (gastosAtr(m, f) > 0 || gastosHab(m, f) > 0);
+    if (completo) { alert("Tudo já está preenchido. Apague algum campo (ou zere os pontos) para a IA preencher."); return; }
+    if (E.convidado) {
+      E.convidado.pedindoIa = true;
+      Sala.enviarAcao({ tipo: "sugerir", jogadorId: E.convidado.jogadorId, nome: E.convidado.nome, ficha: f });
+      render();
+      // se o anfitrião não responder, libera o botão de novo
+      setTimeout(() => { if (E.convidado && E.convidado.pedindoIa) { E.convidado.pedindoIa = false; render(); } }, 90000);
+      return;
+    }
+    return comIa(null, "a IA está montando o lutador", async () => {
+      const sug = await sugerirFichaLutador(m, f);
+      juntarSugestao(f, sug);
+    });
+  },
+  // ✅ Convidado: marca / desmarca "pronto" na sala de espera
+  pronto() {
+    const c = E.convidado, m = c && c.mundo;
+    if (!m) return;
+    const atual = !!(m.sessao.lobby && m.sessao.lobby.prontos && m.sessao.lobby.prontos[c.jogadorId]);
+    Sala.enviarAcao({ tipo: "pronto", jogadorId: c.jogadorId, nome: c.nome, valor: !atual });
+    // mostra na hora (o anfitrião confirma em seguida)
+    m.sessao.lobby = m.sessao.lobby || { prontos: {} };
+    m.sessao.lobby.prontos[c.jogadorId] = !atual;
+    render();
+  },
+  // 🏠 Anfitrião: depois do duelo, volta todo mundo para a sala de espera
+  voltarEspera() {
+    const m = mundo();
+    if (!m) return;
+    Object.assign(m.sessao, { duelo: null, ataques: [], resultadosCombate: [] });
+    escolhas(m); m.sessao.lobby.prontos = {}; // as seleções continuam, o "pronto" zera
+    m.personagens.forEach(p => { p.morto = false; encherVida(m, p); });
+    m.npcs.forEach(n => { if (n.lutador) { n.morto = false; encherVida(m, n); } });
+    addMsg(m, { tipo: "sistema", texto: "🏠 De volta à sala de espera: dá para mudar os lutadores. Marquem \"✅ Pronto\" para a próxima partida." });
+    Dados.salvar();
+    render();
+  },
+  // 🧙 LOBBY: criar / editar / salvar / selecionar / apagar lutadores (convidado manda para o anfitrião; anfitrião faz aqui)
+  novoLutador() {
+    const m = mundo();
+    if (!m) return;
+    if (E.convidado) { E.convidado.rascunhoFicha = lutadorEmBranco(m, ""); E.convidado.editando = "novo"; }
+    else { E.rascunhoHost = lutadorEmBranco(m); E.editandoHost = "novo"; }
+    render();
+  },
+  editarLutador(d) {
+    const m = mundo(), p = m && m.personagens.find(x => x.id === d.id);
+    if (!p) return;
+    if (E.convidado) {
+      if (p.donoId !== E.convidado.jogadorId) { alert("Você só pode editar os lutadores que você criou."); return; }
+      E.convidado.rascunhoFicha = fichaParaRascunho(p);
+      E.convidado.editando = p.id;
+    } else { E.rascunhoHost = fichaParaRascunho(p); E.editandoHost = p.id; }
+    render();
+  },
+  cancelarLutador() {
+    if (E.convidado) E.convidado.editando = null;
+    else { E.editandoHost = null; E.rascunhoHost = null; }
+    render();
+  },
+  salvarLutador() {
+    const m = mundo(), f = rascunhoLutador();
+    if (!m || !f) return;
+    const cr = cfgCriacao(m);
+    if (!String(f.nome || "").trim()) { alert("Dê um nome ao lutador."); return; }
+    if (gastosAtr(m, f) > cr.pontosAtr || gastosHab(m, f) > cr.pontosHab) { alert("Passou do limite de pontos. Tire alguns antes de salvar."); return; }
+    if (E.convidado) {
+      const c = E.convidado;
+      Sala.enviarAcao({ tipo: "lutador", jogadorId: c.jogadorId, nome: c.nome, pcId: c.editando !== "novo" ? c.editando : null, ficha: f });
+      c.editando = null;
+      Efeitos.aviso("⚔️ Lutador enviado!");
+      render();
+      return;
+    }
+    let p = E.editandoHost !== "novo" && m.personagens.find(x => x.id === E.editandoHost);
+    const eraNovo = !p;
+    if (!p) { p = Dados.novoPersonagem(m); p.criadoPor = "anfitrião"; m.personagens.push(p); }
+    const aparenciaAntes = p.aparencia;
+    Object.assign(p, { nome: f.nome.trim().slice(0, 40), conceito: f.conceito || "", aparencia: f.aparencia || "", historia: f.historia || "" });
+    m.atributos.forEach(a => (p.atributos[a.id] = Number(f.atributos[a.id]) || 1));
+    m.habilidades.forEach(h => (p.habilidades[h.id] = Number(f.habilidades[h.id]) || 0));
+    equilibrarFicha(m, p);
+    p.morto = false;
+    if (eraNovo && E.sala) escolhas(m)[HOST] = p.id; // quem cria já fica com ele selecionado
+    E.editandoHost = null;
+    E.rascunhoHost = null;
+    Dados.salvar();
+    if (p.aparencia && (!p.retrato || p.aparencia !== aparenciaAntes)) retratoAuto(m, p);
+    render();
+  },
+  // Seleciona o lutador com que vai jogar (id vazio = tira a seleção)
+  escolherLutador(d) {
+    const m = mundo();
+    if (!m) return;
+    if (E.convidado) {
+      const c = E.convidado;
+      Sala.enviarAcao({ tipo: "escolher", jogadorId: c.jogadorId, nome: c.nome, pcId: d.id || null });
+      // mostra na hora (o anfitrião confirma em seguida)
+      if (d.id) escolhas(m)[c.jogadorId] = d.id; else delete escolhas(m)[c.jogadorId];
+      escolhas(m); m.sessao.lobby.prontos[c.jogadorId] = false;
+      render();
+      return;
+    }
+    const e = escolhas(m);
+    if (!d.id) { delete e[HOST]; render(); return; }
+    const q = quemEscolheu(m, d.id);
+    if (q && q !== HOST && jogadorAtivo(q)) { alert(`Esse lutador já foi escolhido por ${nomeJogador(q)}.`); return; }
+    if (q && q !== HOST) delete e[q];
+    e[HOST] = d.id;
+    Dados.salvar();
+    render();
+  },
+  apagarLutador(d) {
+    const m = mundo(), p = m && m.personagens.find(x => x.id === d.id);
+    if (!p || !confirm(`Apagar o lutador ${p.nome}? A ficha dele some da lista.`)) return;
+    if (E.convidado) {
+      if (p.donoId !== E.convidado.jogadorId) { alert("Você só pode apagar os lutadores que você criou."); return; }
+      Sala.enviarAcao({ tipo: "apagar", jogadorId: E.convidado.jogadorId, nome: E.convidado.nome, pcId: p.id });
+      return;
+    }
+    apagarDoLobby(m, p);
+    Dados.salvar();
+    render();
+  },
+
   // 📤 Salva todos os mundos num arquivo .json (as chaves de IA NÃO vão junto: elas não ficam nos mundos)
   exportarMundos() {
     if (!Dados.mundos.length) { alert("Você ainda não tem mundos para exportar."); return; }
@@ -2545,7 +3229,10 @@ const A = {
       let n = 0;
       for (const w of lista) {
         if (!w || typeof w !== "object") continue;
+        const velho = !w.escala100;
         const novo = Object.assign(Dados.novoMundo(), w);
+        novo.escala100 = !velho;
+        migrarEscala100(novo); // arquivo exportado no sistema antigo: converte para d100
         const i = Dados.mundos.findIndex(x => x.id === novo.id);
         if (i >= 0) { if (substituir) { Dados.mundos[i] = novo; n++; } }
         else { Dados.mundos.push(novo); n++; }
@@ -2752,6 +3439,12 @@ ${vazios.map(([, r]) => `${r}: ...`).join("\n")}
 
   // ⚔️ O jogador escolheu como reagir ao ataque
   reagir(d) {
+    if (E.convidado) { // 🌐 manda a reação para o anfitrião
+      Sala.enviarAcao({ tipo: "reagir", jogadorId: E.convidado.jogadorId, nome: E.convidado.nome, r: d.r });
+      E.trabalhando = "enviando a sua reação";
+      render();
+      return;
+    }
     const m = mundo(), s = m.sessao, a = s.ataques && s.ataques[0];
     if (!a || a.nivelAtk == null) return;
     return comIa(null, "resolvendo o combate", async () => {
@@ -2776,7 +3469,21 @@ ${vazios.map(([, r]) => `${r}: ...`).join("\n")}
   // ⚔️ Arena: começa o duelo (iniciativa, ordem dos turnos e cena de abertura)
   comecarDuelo() {
     const m = mundo(), s = m.sessao;
-    const pcs = m.personagens.filter(p => p.nome.trim());
+    // 🌐 Com sala online: só entram lutadores de quem está na sala; avisa se alguém não marcou "pronto"
+    if (E.sala && E.sala.mundoId === m.id) {
+      if (E.editandoHost) { alert("Salve ou cancele o lutador que você está montando antes de começar."); return; }
+      const e = escolhas(m), prontos = s.lobby.prontos;
+      const faltam = Object.values(E.sala.jogadores).filter(j => jogadorAtivo(j.id) && !(prontos[j.id] && e[j.id]));
+      if (faltam.length && !confirm(`Ainda não estão prontos: ${faltam.map(j => j.nome).join(", ")}.\nComeçar mesmo assim? (quem não tiver lutador selecionado fica assistindo)`)) return;
+    }
+    // Com sala: lutam só os lutadores SELECIONADOS (pelo anfitrião ou por jogadores que estão na sala). Sem sala: todos.
+    const salaAqui = E.sala && E.sala.mundoId === m.id;
+    const pcs = m.personagens.filter(p => {
+      if (!p.nome.trim()) return false;
+      if (!salaAqui) return true;
+      const q = quemEscolheu(m, p.id);
+      return q === HOST || (q && jogadorAtivo(q));
+    });
     const npcs = m.npcs.filter(n => n.lutador && n.nome);
     if (pcs.length + npcs.length < 2) { alert("Um duelo precisa de pelo menos 2 lutadores (personagens dos jogadores e/ou NPCs marcados como ⚔️ lutador)."); return; }
     const passou = pcs.filter(p => problemaPontos(m, p) === "passou");
@@ -2812,18 +3519,34 @@ ${vazios.map(([, r]) => `${r}: ...`).join("\n")}
     if (!p || !a || !(p.pontos > 0)) return;
     const max = cfgCombate(m).atrMax;
     if (valAtr(p, a) >= max) { alert(`${a.nome} já está no máximo (${max}).`); return; }
-    p.atributos[a.id] = valAtr(p, a) + 1;
-    p.pontos--;
+    // Cada clique gasta até 5 pontos (+5 no atributo)
+    const n = Math.min(5, p.pontos, max - valAtr(p, a));
+    const maxAntes = vidaMax(m, p);
+    p.atributos[a.id] = valAtr(p, a) + n;
+    p.pontos -= n;
     // Constituição: +Vida máxima e a vida atual sobe junto
     const con = atrCon(m), vida = rasVida(m);
     if (con && vida && con.id === a.id) {
-      p.rastreadores[vida.id] = clamp(valRas(p, vida) + cfgCriacao(m).vidaPorCon, vida.min, vidaMax(m, p));
+      p.rastreadores[vida.id] = clamp(valRas(p, vida) + (vidaMax(m, p) - maxAntes), vida.min, vidaMax(m, p));
     }
     Dados.salvar();
     render();
   },
 
   agir() {
+    // 🌐 Convidado: manda a ação para o anfitrião (é lá que a jogada acontece)
+    if (E.convidado) {
+      const c = E.convidado, cm = c.mundo, du = cm && cm.sessao.duelo;
+      const pc = du && fichaLutador(cm, du.atual);
+      const texto = (E.rascunho || "").trim();
+      if (!texto) { alert("Escreva o que o seu lutador faz."); return; }
+      if (!pc || escolhas(cm)[c.jogadorId] !== pc.id) { alert("Ainda não é a sua vez."); return; }
+      Sala.enviarAcao({ tipo: "agir", jogadorId: c.jogadorId, nome: c.nome, pcId: pc.id, texto });
+      E.rascunho = "";
+      E.trabalhando = "enviando a sua ação";
+      render();
+      return;
+    }
     const m = mundo(), s = m.sessao;
     const acao = (E.rascunho || "").trim();
     if (!acao) { alert("Escreva o que o personagem faz."); return; }
@@ -3085,6 +3808,26 @@ app.addEventListener("input", ev => {
   const el = ev.target;
   if (el.id === "acao") { E.rascunho = el.value; return; }
   if (el.id === "pedidoMundo") { E.pedidoMundo = el.value; return; }
+  // 🌐 Ficha do lutador do convidado (fica só aqui até ele clicar em "Entrar na arena")
+  if (el.dataset.cv && rascunhoLutador() && mundo()) {
+    const f = rascunhoLutador(), m = mundo(), cr = cfgCriacao(m), k = el.dataset.cv;
+    if (el.type === "number") {
+      const [tipo, id] = k.split(".");
+      const min = tipo === "atributos" ? cr.atrBase : 0, max = tipo === "atributos" ? cr.atrMaxCriacao : cr.habMaxCriacao;
+      let v = clamp(parseInt(el.value, 10) || min, min, max);
+      f[tipo] = f[tipo] || {};
+      // não deixa passar do total de pontos
+      const lista = tipo === "atributos" ? m.atributos : m.habilidades, total = tipo === "atributos" ? cr.pontosAtr : cr.pontosHab;
+      const outros = lista.filter(x => x.id !== id).reduce((s, x) => s + ((f[tipo][x.id] ?? min) - min), 0);
+      v = Math.min(v, min + Math.max(0, total - outros));
+      f[tipo][id] = v;
+      if (String(v) !== el.value) el.value = v;
+      const pa = $("#pts-cv-atr"), ph = $("#pts-cv-hab");
+      if (pa) pa.textContent = textoPontos(cr.pontosAtr - gastosAtr(m, f));
+      if (ph) ph.textContent = textoPontos(cr.pontosHab - gastosHab(m, f));
+    } else f[k] = el.value;
+    return;
+  }
   const c = el.dataset.c;
   const m = mundo();
   if (!c || !m) return;
@@ -3129,6 +3872,8 @@ app.addEventListener("change", ev => {
 
 app.addEventListener("click", ev => {
   const b = ev.target.closest("[data-a]");
+  // 🌐 Convidado só pode fazer as coisas dele (o resto é com o anfitrião)
+  if (b && E.convidado && !ACOES_CONVIDADO.includes(b.dataset.a)) return;
   if (b && b.dataset.a === "agir") Efeitos.enviar(b);
   if (b && (b.dataset.a === "ir" || b.dataset.a === "aba") && b.dataset.t) Efeitos.aba(b);
   if (b && A[b.dataset.a]) A[b.dataset.a](b.dataset, b);
@@ -3140,8 +3885,10 @@ app.addEventListener("toggle", ev => {
   if (ev.target.classList && ev.target.classList.contains("npcs-cena")) E.npcsAbertos = ev.target.open;
 }, true);
 
+// Enter envia a ação no computador. No celular (tela de toque), Enter pula linha e quem envia é o botão.
+const ehToque = window.matchMedia && matchMedia("(pointer: coarse)").matches;
 app.addEventListener("keydown", ev => {
-  if (ev.target.id === "acao" && ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); if (!E.trabalhando) A.agir(); }
+  if (ev.target.id === "acao" && ev.key === "Enter" && !ev.shiftKey && !ehToque) { ev.preventDefault(); if (!E.trabalhando) A.agir(); }
 });
 
 // Janela de edição do prompt da imagem
@@ -3233,8 +3980,40 @@ $("#testarPonte").addEventListener("click", async () => {
   finally { b.disabled = false; b.textContent = "🔌 Testar ponte"; }
 });
 
+// 🔄 Mundos do sistema antigo (d20, atributos de 1 a 10) → sistema d100 (atributos de 1 a 100).
+// Atributo: 1 → 20, cada ponto antigo vale 15 (2 → 35, 4 → 65). Habilidade: ×10. Pontos de nível: ×5. A vida atual é ajustada na mesma proporção.
+function migrarEscala100(m) {
+  if (!m || m.escala100) return false;
+  const vida = rasVida(m), con = atrCon(m);
+  const velha = { vidaBase: 6, vidaPorCon: 3, ...(m.criacao || {}) };
+  const maxVelho = f => (con ? (Number(velha.vidaBase) || 0) + (Number(velha.vidaPorCon) || 0) * Number((f.atributos && f.atributos[con.id]) ?? 2) : 0);
+  const atrNovo = v => clamp(Math.round(20 + (Number(v) - 1) * 15), 1, 100);
+  const fichas = [...m.personagens, ...m.npcs, ...((m.sessao && m.sessao.inimigos) || [])].filter(Boolean);
+  const antes = fichas.map(f => ({ f, max: maxVelho(f) }));
+  fichas.forEach(f => {
+    garantirFicha(f);
+    Object.keys(f.atributos).forEach(k => (f.atributos[k] = atrNovo(f.atributos[k])));
+    Object.keys(f.habilidades).forEach(k => (f.habilidades[k] = clamp(Math.round(Number(f.habilidades[k]) * 10), 0, 100)));
+    if (f.atributosIniciais) Object.keys(f.atributosIniciais).forEach(k => (f.atributosIniciais[k] = atrNovo(f.atributosIniciais[k])));
+    if (f.pontos) f.pontos = f.pontos * 5;
+  });
+  m.criacao = ehArena(m) ? { ...ARENA_CRIACAO } : { ...CRIACAO_PADRAO, vidaBase: Number(velha.vidaBase) || CRIACAO_PADRAO.vidaBase };
+  if (m.combate) {
+    if (Number(m.combate.pontosNivel) <= 5) m.combate.pontosNivel = 10;
+    if (Number(m.combate.atrMax) <= 20) m.combate.atrMax = 100;
+  }
+  if (vida && con) antes.forEach(({ f, max }) => {
+    if (!max || !f.rastreadores || f.rastreadores[vida.id] == null) return;
+    const novoMax = vidaMax(m, f);
+    f.rastreadores[vida.id] = clamp(Math.round(Number(f.rastreadores[vida.id]) * novoMax / max), vida.min, novoMax);
+  });
+  m.escala100 = true;
+  return true;
+}
+
 // ================= Início =================
 Dados.carregar();
+if (Dados.mundos.map(migrarEscala100).some(Boolean)) Dados.salvar();
 Api.aoAvisar(texto => {
   if (!E.trabalhando) return;
   const el = $("#status-jogo");
@@ -3242,6 +4021,37 @@ Api.aoAvisar(texto => {
   const b = document.querySelector("button[disabled][data-a]");
   if (b && E.tela !== "jogo" && texto) b.title = texto;
 });
+// ⚙️ Menu da engrenagem: fecha ao clicar fora dele ou ao abrir uma das janelas
+document.addEventListener("click", ev => {
+  const menu = $("#menuConfig");
+  if (menu && menu.open && !menu.contains(ev.target)) menu.open = false;
+});
+["#abrirIa", "#abrirImg"].forEach(sel => $(sel) && $(sel).addEventListener("click", () => { const menu = $("#menuConfig"); if (menu) menu.open = false; }));
+
+// 🌐 Salas online: quem recebe o quê
+Sala.aoAcao(d => { try { processarAcaoRemota(d); } catch (e) { console.warn("sala:", e); } });
+Sala.aoEstado(d => { try { aoEstadoConvidado(d); } catch (e) { console.warn("sala:", e); } });
+Sala.aoAviso(d => {
+  if (!E.convidado || !d) return;
+  // ✨ A ficha que a IA (do anfitrião) sugeriu
+  if (d.ficha || d.erroIa) {
+    const c = E.convidado;
+    c.pedindoIa = false;
+    if (d.ficha && c.rascunhoFicha) juntarSugestao(c.rascunhoFicha, d.ficha);
+    if (d.erroIa) alert(d.erroIa);
+    render();
+    return;
+  }
+  if (!d.texto) return;
+  if (E.trabalhando && /^enviando/.test(E.trabalhando)) { E.trabalhando = false; render(); } // o anfitrião respondeu
+  if (/^✅/.test(d.texto)) Efeitos.aviso(d.texto.slice(0, 40)); else alert(d.texto);
+});
+// 🎨 Barra de progresso das imagens também para os convidados
+Api.aoImagem(ev => { if (E.sala) Sala.publicarImg(ev); });
+Sala.aoImg(ev => { if (E.convidado && window.ProgressoImg && ev) window.ProgressoImg.receber({ ...ev, id: "h" + ev.id }); });
+// Fechou a aba com a sala aberta: avisa os convidados
+window.addEventListener("beforeunload", () => { if (E.sala) Sala.sair(); });
+
 Api.conectar((status, detalhe) => {
   const el = $("#conexao");
   el.textContent = { conectado: "🟢 conectado", desconectado: "🔴 desconectado", erro: "🔴 erro" }[status] + (detalhe ? ": " + detalhe : "");

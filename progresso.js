@@ -59,7 +59,9 @@
     setBarra(j.max);
   }
 
-  Api.aoImagem(ev => {
+  // Recebe a etapa de uma imagem (daqui mesmo, ou do anfitrião numa sala online)
+  function receber(ev) {
+    if (!ev || ev.id == null) return;
     const j = jobs.get(ev.id) || { rotulo: ev.rotulo, etapa: "fila" };
     jobs.set(ev.id, j);
     if (ev.etapa === "erro" || ev.etapa === "cancelado") {
@@ -90,5 +92,8 @@
     escolher();
     andar();
     if (!timer) timer = setInterval(andar, 300);
-  });
+  }
+  Api.aoImagem(receber);
+  // 🌐 Para o multiplayer: o anfitrião repassa as etapas e os convidados mostram a mesma barra
+  window.ProgressoImg = { receber };
 })();

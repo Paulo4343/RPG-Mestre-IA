@@ -13,12 +13,13 @@ const Dados = {
     } catch {
       this.mundos = [];
     }
-    // Completa campos que faltarem (útil quando o programa ganhar novidades)
-    this.mundos = this.mundos.map(m => Object.assign(this.novoMundo(), m));
+    // Completa campos que faltarem (útil quando o programa ganhar novidades).
+    // escala100: mundos antigos (atributos de 1 a 10) são convertidos para 1 a 100 pelo app.js
+    this.mundos = this.mundos.map(m => { const novo = !!m.escala100; const w = Object.assign(this.novoMundo(), m); w.escala100 = novo; return w; });
     // Mundos antigos ganham o atributo Constituição (ele aumenta a Vida)
     this.mundos.forEach(m => {
       const tem = m.atributos.some(a => a.id === "constituicao" || /constitu/i.test(a.nome.normalize("NFD").replace(/[̀-ͯ]/g, "")));
-      if (!tem) m.atributos.push({ id: "constituicao", nome: "Constituição", descricao: "Vigor físico e resistência; cada ponto dá +3 de Vida" });
+      if (!tem) m.atributos.push({ id: "constituicao", nome: "Constituição", descricao: "Vigor físico e resistência; aumenta a Vida" });
     });
   },
 
@@ -36,7 +37,7 @@ const Dados = {
       ["destreza", "Destreza", "Agilidade, reflexos e precisão"],
       ["inteligencia", "Inteligência", "Raciocínio, memória e conhecimento"],
       ["carisma", "Carisma", "Presença, lábia e força de vontade"],
-      ["constituicao", "Constituição", "Vigor físico e resistência; cada ponto dá +3 de Vida"],
+      ["constituicao", "Constituição", "Vigor físico e resistência; aumenta a Vida"],
     ].map(([id, nome, descricao]) => ({ id, nome, descricao }));
 
     const habilidades = [
@@ -60,6 +61,7 @@ const Dados = {
       contexto: "",
       estiloImagem: "digital painting, fantasy art, detailed, dramatic lighting",
       capa: "", capaPrompt: "", // 🏰 imagem de capa do mundo
+      escala100: true, // atributos de 1 a 100 (sistema d100)
       lore: [],
       npcs: [],
       locais: [],
@@ -82,7 +84,8 @@ const Dados = {
       localInicial: "", localId: "", // 📍 rastreador de local
     };
     // Tudo começa no mínimo: o jogador distribui os pontos de criação
-    m.atributos.forEach(a => (p.atributos[a.id] = 1));
+    const base = (m.criacao && m.criacao.atrBase) || 20; // atributos de 1 a 100: todos começam na base
+    m.atributos.forEach(a => (p.atributos[a.id] = base));
     m.habilidades.forEach(h => (p.habilidades[h.id] = 0));
     m.rastreadores.forEach(r => (p.rastreadores[r.id] = r.inicial));
     return p;
@@ -97,7 +100,7 @@ const Dados = {
         // NPCs também têm ficha (começa oculta para os jogadores)
         const n = { id, nome: "", papel: "", aparencia: "", personalidade: "", notas: "", retrato: "",
           atributos: {}, habilidades: {}, rastreadores: {}, revelado: false };
-        m.atributos.forEach(a => (n.atributos[a.id] = 2));
+        m.atributos.forEach(a => (n.atributos[a.id] = 40)); // pessoa comum (escala 1 a 100)
         m.habilidades.forEach(h => (n.habilidades[h.id] = 0));
         m.rastreadores.forEach(r => (n.rastreadores[r.id] = r.inicial));
         return n;

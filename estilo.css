@@ -247,6 +247,22 @@ details.stats label.check input { width: auto; }
   text-shadow: 0 1px 3px rgba(0, 0, 0, .5);
 }
 .d20 b { font-size: 1.7rem; font-variant-numeric: tabular-nums; }
+/* 🎲 d100: dado de 10 lados (decágono), número menor para caber 100, e a barrinha com as faixas */
+.d100 .d20-area { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.d100 .d20 { width: 74px; height: 74px; clip-path: polygon(50% 0, 79% 10%, 98% 35%, 98% 65%, 79% 90%, 50% 100%, 21% 90%, 2% 65%, 2% 35%, 21% 10%); }
+.d100 .d20 b { font-size: 1.45rem; }
+.tipo-dado { font-size: .68rem; font-weight: 800; letter-spacing: .12em; color: var(--muted); }
+.rolando.d100 .dado-conta .chip:first-child b, .rolando.d20v .dado-conta .chip:first-child b { visibility: visible; }
+.d20v .d20-area { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.dif-pede { margin: 2px 0; }
+.faixas-d100 { position: relative; display: flex; height: 10px; border-radius: 6px; overflow: visible; margin: 6px 0 4px; }
+.faixas-d100 i { display: block; height: 100%; }
+.faixas-d100 i:first-child { border-radius: 6px 0 0 6px; }
+.faixas-d100 i:nth-last-child(1), .faixas-d100 i.fx-extremo { border-radius: 0 6px 6px 0; }
+.fx-desastre { background: #8f1d14; } .fx-falha { background: #6b6560; } .fx-normal { background: #1d7a3a; }
+.fx-bom { background: #2f74c0; } .fx-extremo { background: #e0a800; }
+.faixas-d100 .marca { position: absolute; top: -5px; width: 4px; height: 20px; margin-left: -2px; border-radius: 2px;
+  background: #fff; box-shadow: 0 0 0 2px #000, 0 0 10px rgba(255, 255, 255, .8); animation: pousar .45s ease-out; }
 /* Sakuga VFX: cores dos efeitos no roxo do jogo; o avisinho fica no canto de baixo */
 :root { --sk-pri: #a585f0; --sk-acc: #ff5fa8; }
 /* Botões de cima (sakuga-button): menores e nas cores do jogo */
@@ -336,6 +352,47 @@ dialog label.check { display: flex; align-items: center; gap: 8px; margin: 8px 0
 .opcao-img:has(input:checked) { border-color: var(--acc); box-shadow: 0 0 0 2px var(--acc) inset; }
 .opcao-img input { width: auto; margin-top: 4px; }
 dialog label.check input { width: auto; }
+
+/* 🌐 Sala online */
+.caixa-sala { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 10px;
+  border: 1px dashed var(--line); border-radius: 12px; }
+.caixa-sala.ativa { border-style: solid; border-color: #5fd3a0; background: rgba(95, 211, 160, .08); }
+.caixa-sala .espaco { flex: 1; }
+.codigo-sala { font-size: 1.25rem; letter-spacing: .12em; padding: 1px 10px; border-radius: 8px; background: rgba(255, 255, 255, .08); font-family: ui-monospace, Consolas, monospace; }
+.esperando { padding: 10px 12px; border-radius: 10px; border: 1px dashed var(--line); }
+.linha-lutador { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; justify-content: space-between; }
+/* 🏠 Sala de espera */
+.sala-espera h3 { margin-bottom: 8px; }
+.lista-espera { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 6px; }
+.lista-espera li { display: grid; grid-template-columns: minmax(140px, 1fr) 2fr auto; gap: 10px; align-items: center;
+  padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.lista-espera li.saiu { opacity: .5; }
+.lista-espera .quem { font-weight: 700; }
+.lista-espera .status { font-size: .85rem; color: var(--muted); white-space: nowrap; }
+.lista-espera .status.ok { color: var(--ok); font-weight: 700; }
+.lista-espera button.mini { padding: 0 6px; margin: 0 2px; }
+.form-lutador { margin: 10px 0; }
+@media (max-width: 600px) { .lista-espera li { grid-template-columns: 1fr; gap: 2px; } }
+/* 🏠 Lobby: sala à esquerda, lutadores salvos à direita */
+.lobby { display: grid; grid-template-columns: minmax(260px, 1fr) 2fr; gap: 16px; align-items: start; }
+.lobby h4 { margin-top: 0; }
+.lobby .lista-espera li { grid-template-columns: 1fr; gap: 2px; }
+.grade-lutadores { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+.lutador-card { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: 12px;
+  background: rgba(255, 255, 255, .02); text-align: left; margin: 0; color: var(--fg); font-weight: 400; box-shadow: none; }
+.lutador-card img, .lutador-card .sem-foto { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; object-position: top; border-radius: 8px; }
+.lutador-card .sem-foto { display: flex; align-items: center; justify-content: center; font-size: 2.2rem; font-weight: 800;
+  background: linear-gradient(135deg, rgba(108, 99, 255, .25), rgba(255, 107, 154, .25)); color: var(--fg); }
+.lutador-card .lc-info b { font-size: 1.02rem; }
+.lutador-card .lc-acoes { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: auto; }
+.lutador-card .lc-acoes button { margin: 0; }
+.lutador-card.meu { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc) inset, 0 0 16px rgba(255, 107, 154, .25); }
+.lutador-card.ocupado { opacity: .6; }
+.lutador-card.novo { align-items: center; justify-content: center; min-height: 180px; border-style: dashed; cursor: pointer; font-weight: 700; background: transparent; }
+.lutador-card.novo span { font-size: 2rem; }
+.lutador-card.novo:hover { border-color: var(--acc); }
+.rodape-lobby { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+@media (max-width: 800px) { .lobby { grid-template-columns: 1fr; } }
 
 /* ⚔️ Mundo de combate */
 .escolha-modo { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 10px; }

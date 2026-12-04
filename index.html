@@ -10,6 +10,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+Rounded+1c:wght@400;500;700;800&display=swap">
 <link rel="stylesheet" href="tema.css">
+<!-- 📱 Ajustes para celular -->
+<link rel="stylesheet" href="celular.css">
 </head>
 <body>
 <div class="sakura" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
@@ -17,11 +19,18 @@
   <h1>🎲 RPG Mestre IA</h1>
   <div class="conexao">
     <span id="conexao" class="pilula">conectando...</span>
-    <span id="iaTexto" class="pilula"></span>
-    <span id="iaImagem" class="pilula"></span>
-    <sakuga-button id="abrirIa" class="sk-topo" variant="secondary" title="Escolher a IA de texto (Perchance ou Gemini)">⚙️ IA de texto</sakuga-button>
-    <sakuga-button id="abrirImg" class="sk-topo" variant="secondary" title="Escolher a IA que desenha as imagens">🎨 IA de imagem</sakuga-button>
-    <sakuga-button id="testarPonte" class="sk-topo principal" variant="secondary" title="Verifica se a aba perchance.org/api-gen está aberta">🔌 Testar ponte</sakuga-button>
+    <!-- ⚙️ Configurações das IAs guardadas dentro da engrenagem -->
+    <details class="menu-config" id="menuConfig">
+      <summary title="Configurações das IAs"><span class="engrenagem">⚙️</span></summary>
+      <div class="menu-painel">
+        <div class="menu-titulo">⚙️ Configurações</div>
+        <div class="menu-linha"><span class="sub">Texto:</span><span id="iaTexto" class="pilula"></span></div>
+        <div class="menu-linha"><span class="sub">Imagens:</span><span id="iaImagem" class="pilula"></span></div>
+        <sakuga-button id="abrirIa" class="sk-topo" variant="secondary" title="Escolher a IA de texto (Perchance ou Gemini)">✍️ IA de texto</sakuga-button>
+        <sakuga-button id="abrirImg" class="sk-topo" variant="secondary" title="Escolher a IA que desenha as imagens">🎨 IA de imagem</sakuga-button>
+        <sakuga-button id="testarPonte" class="sk-topo principal" variant="secondary" title="Verifica se a aba perchance.org/api-gen está aberta">🔌 Testar ponte</sakuga-button>
+      </div>
+    </details>
     <sakuga-button id="cancelarIa" class="sk-topo perigo" variant="secondary" title="Cancela os pedidos que este jogo mandou para a IA e destrava a fila">⛔ Cancelar IA</sakuga-button>
   </div>
 </header>
@@ -108,6 +117,7 @@
 <script src="dados.js"></script>
 <script src="api.js"></script>
 <script src="progresso.js"></script>
+<script src="sala.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
