@@ -15,7 +15,13 @@ const Dados = {
     }
     // Completa campos que faltarem (útil quando o programa ganhar novidades).
     // escala100: mundos antigos (atributos de 1 a 10) são convertidos para 1 a 100 pelo app.js
-    this.mundos = this.mundos.map(m => { const novo = !!m.escala100; const w = Object.assign(this.novoMundo(), m); w.escala100 = novo; return w; });
+    // habSozinha: habilidades valem sozinhas no teste (antes eram somadas ao atributo) — mundos antigos são ajustados pelo app.js
+    this.mundos = this.mundos.map(m => {
+      const e100 = !!m.escala100, hs = !!m.habSozinha;
+      const w = Object.assign(this.novoMundo(), m);
+      w.escala100 = e100; w.habSozinha = hs;
+      return w;
+    });
     // Mundos antigos ganham o atributo Constituição (ele aumenta a Vida)
     this.mundos.forEach(m => {
       const tem = m.atributos.some(a => a.id === "constituicao" || /constitu/i.test(a.nome.normalize("NFD").replace(/[̀-ͯ]/g, "")));
@@ -61,7 +67,8 @@ const Dados = {
       contexto: "",
       estiloImagem: "digital painting, fantasy art, detailed, dramatic lighting",
       capa: "", capaPrompt: "", // 🏰 imagem de capa do mundo
-      escala100: true, // atributos de 1 a 100 (sistema d100)
+      escala100: true, // atributos de 1 a 100
+      habSozinha: true, // o teste usa a habilidade OU o atributo (sem somar)
       lore: [],
       npcs: [],
       locais: [],

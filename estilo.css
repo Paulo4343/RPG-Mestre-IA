@@ -255,6 +255,15 @@ details.stats label.check input { width: auto; }
 .rolando.d100 .dado-conta .chip:first-child b, .rolando.d20v .dado-conta .chip:first-child b { visibility: visible; }
 .d20v .d20-area { display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .dif-pede { margin: 2px 0; }
+/* Caixinha do dado enxuta */
+.rolagem.enxuto { align-items: center; }
+.rolagem.enxuto .dado-titulo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.valor-teste { display: inline-block; min-width: 2.2em; text-align: center; padding: 0 7px; border-radius: 99px; font-weight: 800;
+  border: 1px solid var(--line); background: rgba(255, 255, 255, .06); }
+.tag-dif { font-size: .78rem; padding: 0 8px; border-radius: 99px; border: 1px solid #c98a00; color: #e0a800; }
+.rolagem.enxuto .faixas-d100 { height: 7px; margin: 6px 0 2px; cursor: help; }
+.rolagem.enxuto .faixas-d100 .marca { top: -5px; height: 17px; }
+.rolando.enxuto .valor-teste { visibility: visible; }
 .faixas-d100 { position: relative; display: flex; height: 10px; border-radius: 6px; overflow: visible; margin: 6px 0 4px; }
 .faixas-d100 i { display: block; height: 100%; }
 .faixas-d100 i:first-child { border-radius: 6px 0 0 6px; }

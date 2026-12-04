@@ -60,7 +60,7 @@ function aplicarStats(m, obj, texto) {
 
 // Formato que a IA usa para escrever a ficha de um NPC
 const formatoStats = m => `ATRIBUTOS: ${m.atributos.map(a => a.nome + " N").join(", ")} (N de 1 a 100; 40 = pessoa comum, 60 = bom, 75 ou mais = excepcional)
-HABILIDADES: só as que ele tem, ex.: ${m.habilidades.slice(0, 2).map(h => h.nome + " N").join(", ")} (N de 5 a 60; 15 = treinado, 30 = experiente, 45+ = mestre). Opções: ${m.habilidades.map(h => h.nome).join(", ")}
+HABILIDADES: só as que ele treinou, ex.: ${m.habilidades.slice(0, 2).map(h => h.nome + " N").join(", ")} (N de 1 a 100, mesma escala dos atributos; 40 = treinado, 60 = experiente, 75+ = mestre). Opções: ${m.habilidades.map(h => h.nome).join(", ")}
 ${(() => {
   const vida = atrCon(m) ? rasVida(m) : null;
   const rs = m.rastreadores.filter(r => !vida || r.id !== vida.id);
@@ -69,7 +69,7 @@ ${(() => {
 
 // Ficha resumida em texto (para a IA)
 const statsTexto = (m, n) => `${m.atributos.map(a => `${a.nome} ${valAtr(n, a)}`).join(", ")}; habilidades: ${
-  m.habilidades.filter(h => valHab(n, h) > 0).map(h => `${h.nome} +${valHab(n, h)}`).join(", ") || "nenhuma"}; ${
+  m.habilidades.filter(h => valHab(n, h) > 0).map(h => `${h.nome} ${valHab(n, h)}`).join(", ") || "nenhuma"}; ${
   m.rastreadores.map(r => `${r.nome} ${valRas(n, r)}/${maxRas(m, n, r)}`).join(", ")}`;
 
 // Campos dos rastreadores numa ficha (antes da aventura). A Vida não é editável: vem da Constituição.
@@ -332,7 +332,7 @@ function abaRegras(m) {
     </div>
     <p class="sub">Os personagens ganham XP ao vencer inimigos, superar desafios e descobrir coisas importantes. Para subir do nível N para o N+1 precisa de N × (XP por nível).</p>
     <div class="nums">${num("XP por nível", "combate.xpNivel", c.xpNivel, 10, 1000)}${num("Pontos por nível", "combate.pontosNivel", c.pontosNivel, 1, 50)}${num("Atributo máximo", "combate.atrMax", c.atrMax, 20, 200)}</div></div>`;
-  return `<div class="card"><p><b>Como funcionam os testes (d20):</b> o jogo soma <b>atributo + habilidade</b> (esse é o <b>valor</b>) e rola <b>1d20</b>: quanto <b>maior</b> o número, melhor.
+  return `<div class="card"><p><b>Como funcionam os testes (d20):</b> o mestre escolhe <b>um</b> atributo <b>ou</b> uma habilidade (esse é o <b>valor</b>, sem somar) e o jogo rola <b>1d20</b>: quanto <b>maior</b> o número, melhor.
     O valor decide as faixas: cada número do d20 vale 5, então quanto maior o valor, mais fácil.</p>
     <p class="sub">Com valor 50: 💀 <b>FRACASSO EXTREMO</b> até 5 · ❌ <b>FRACASSO</b> 6 a 9 · ✅ <b>NORMAL</b> 10+ · 💪 <b>BOM</b> 15+ · 🌟 <b>EXTREMO</b> 18+.
     Com valor 70 tudo desce 4 (Normal 6+, Bom 11+, Extremo 14+). Tirar 1 é sempre fracasso extremo; tirar 20 é sempre extremo.</p>
@@ -340,7 +340,7 @@ function abaRegras(m) {
     <b>Muito difícil</b> → precisa de 🌟 EXTREMO. Se não alcançar, vira ❌ FRACASSO.</p>
     <button class="ia" data-a="sugerirRegras">✨ Sugerir regras para este mundo (substitui as atuais)</button></div>${cardCriacao(m)}${combate}
     <div class="card"><h3>Atributos</h3><p class="sub">De 1 a 100. Os personagens começam com ${cfgCriacao(m).atrBase} em cada atributo e distribuem os pontos de criação; depois sobem com os níveis.</p>${atr}<button data-a="adicionar" data-lista="atributos">➕ Atributo</button></div>
-    <div class="card"><h3>Habilidades</h3><p class="sub">Bônus somado ao atributo no teste (de 0 a 100; 15 = treinado, 30 = experiente, 45+ = mestre).</p>${hab}<button data-a="adicionar" data-lista="habilidades">➕ Habilidade</button></div>
+    <div class="card"><h3>Habilidades</h3><p class="sub">Valor próprio, de 0 a 100 (40 = treinado, 60 = experiente, 75+ = mestre). O teste usa a habilidade <b>ou</b> o atributo, sem somar. Sem treino, a habilidade vale metade do atributo ligado a ela.</p>${hab}<button data-a="adicionar" data-lista="habilidades">➕ Habilidade</button></div>
     <div class="card"><h3>Rastreadores</h3><p class="sub">Valores que mudam durante o jogo: vida, fome, sanidade, ouro...
       ${atrCon(m) && rasVida(m) ? ` O máximo e o inicial de <b>${esc(rasVida(m).nome)}</b> são ignorados: ela é calculada pela ${esc(atrCon(m).nome)} (veja "Criação de personagem").` : ""}</p>${ras}<button data-a="adicionar" data-lista="rastreadores">➕ Rastreador</button></div>`;
 }
@@ -515,7 +515,28 @@ function htmlDado(x) {
   const icone = { critico: "🌟", desastre: "💀", sucesso: "✅", bom: "💪", falha: "❌" }[classeResultado(d)];
   // 🎲 Sistema atual: d20 com faixas pelo valor e dificuldade = resultado mínimo ("d20v").
   // (rolagens do d100 e do d20 antigo continuam aparecendo)
-  if (d.sistema === "d20v" || d.sistema === "d100") {
+  // Versão enxuta (atual): quem testa, o valor usado, a barrinha com o dado e o resultado.
+  // As faixas completas ficam no "balãozinho" ao passar o mouse na barra.
+  if (d.sistema === "d20v") {
+    const f = d.faixas, pct = n => (n / 20) * 100;
+    const ICONES = ["💀", "❌", "✅", "💪", "🌟"];
+    const dica = `No d20: 💀 até ${f.desastre} · ❌ até ${f.normal - 1} · ✅ ${f.normal}+ · 💪 ${f.bom}+ · 🌟 ${f.extremo}+ (1 é sempre 💀, 20 é sempre 🌟)${d.origem ? ` · ${d.origem}` : ""}`;
+    const barra = `<div class="faixas-d100" title="${esc(dica)}">
+      <i class="fx-desastre" style="width:${pct(f.desastre)}%"></i><i class="fx-falha" style="width:${pct(Math.max(0, f.normal - 1 - f.desastre))}%"></i><i class="fx-normal" style="width:${pct(Math.max(0, f.bom - f.normal))}%"></i><i class="fx-bom" style="width:${pct(Math.max(0, f.extremo - f.bom))}%"></i><i class="fx-extremo" style="width:${pct(Math.max(1, 21 - f.extremo))}%"></i>
+      ${rolando ? "" : `<b class="marca" style="left:${pct(clamp(d.d20, 1, 20) - 0.5)}%"></b>`}</div>`;
+    const pede = d.precisa > 2 ? ` <span class="tag-dif">${esc(d.nomeDc)}: precisa de ${ICONES[d.precisa]}</span>` : "";
+    const resultado = d.bruto != null && d.bruto !== d.nivel
+      ? `${icone} ${esc(d.res)} <span class="sub">(tirou ${ICONES[d.bruto]} ${esc(NIVEIS[d.bruto])})</span>`
+      : `${icone} ${esc(d.res)}`;
+    return `<div class="msg dado rolagem d20v enxuto ${classeResultado(d)} ${rolando ? "rolando" : ""}" id="m-${x.id}" data-lados="20">${botaoApagar(x.id)}
+    <div class="d20-area"><div class="d20"><b>${rolando ? "?" : d.d20}</b></div></div>
+    <div class="dado-info">
+      <div class="dado-titulo"><b>${esc(d.quem)}</b> · ${esc(d.nome)} <span class="valor-teste" title="${esc(d.origem || "valor usado no teste")}">${d.total}</span>${pede}</div>
+      ${barra}
+      <div class="dado-res">${resultado}</div>
+    </div></div>`;
+  }
+  if (d.sistema === "d100") {
     const f = d.faixas, lados = d.sistema === "d100" ? 100 : 20, pct = n => (n / lados) * 100;
     const ICONES = ["💀", "❌", "✅", "💪", "🌟"];
     const chips = d.partes.map((p, i) => `${i ? `<span class="op">${p.v < 0 ? "−" : "+"}</span>` : ""}<span class="chip"><small>${esc(p.rot)}</small><b>${Math.abs(p.v)}</b></span>`).join("");
@@ -1709,10 +1730,10 @@ function estaMorto(m, nome) {
 // ================= ⚔️ Inimigos genéricos (lobos, bandidos...) =================
 // Eles só existem na aventura atual (m.sessao.inimigos) e ficam no lugar onde apareceram.
 const FORCAS = { // (escala 1 a 100)
-  fraco: { nome: "fraco", atr: 25, hab: 0, con: 20 },
-  medio: { nome: "médio", atr: 40, hab: 15, con: 40 },
-  forte: { nome: "forte", atr: 55, hab: 30, con: 60 },
-  chefe: { nome: "chefe", atr: 70, hab: 45, con: 80 },
+  fraco: { nome: "fraco", atr: 25, hab: 25, con: 20 },
+  medio: { nome: "médio", atr: 40, hab: 45, con: 40 },
+  forte: { nome: "forte", atr: 55, hab: 60, con: 60 },
+  chefe: { nome: "chefe", atr: 70, hab: 75, con: 80 },
 };
 const inimigos = m => (m.sessao.inimigos = m.sessao.inimigos || []);
 // Acha um inimigo pelo nome ("Lobo 2") ou pelo tipo ("lobo" = o primeiro lobo vivo)
@@ -1758,7 +1779,7 @@ function limparInimigos(m) {
 // ================= ⚔️ Mundo de combate (duelos por turnos) =================
 const ehArena = m => !!m && m.modo === "combate";
 // Pontos iguais para todos os lutadores (mais pontos que na jornada: todo mundo já é um lutador pronto)
-const ARENA_CRIACAO = { pontosAtr: 150, atrBase: 20, atrMaxCriacao: 80, pontosHab: 80, habMaxCriacao: 50, vidaBase: 10, conPorVida: 5 };
+const ARENA_CRIACAO = { pontosAtr: 150, atrBase: 20, atrMaxCriacao: 80, pontosHab: 120, habMaxCriacao: 75, vidaBase: 10, conPorVida: 5 };
 
 // Deixa a ficha exatamente no limite de pontos (corta onde passou, completa onde faltou)
 function ajustarPontos(lista, mapa, min, max, total) {
@@ -1940,7 +1961,8 @@ function cfgCombate(m) {
 }
 // Regras de criação de personagem (nível 1), editáveis na aba Regras
 // Atributos de 1 a 100: todos começam em "atrBase" e o jogador distribui "pontosAtr"
-const CRIACAO_PADRAO = { pontosAtr: 120, atrBase: 20, atrMaxCriacao: 70, pontosHab: 60, habMaxCriacao: 40, vidaBase: 6, conPorVida: 5 };
+// (habilidades na mesma escala dos atributos: o teste usa uma OU outra, sem somar)
+const CRIACAO_PADRAO = { pontosAtr: 120, atrBase: 20, atrMaxCriacao: 70, pontosHab: 100, habMaxCriacao: 70, vidaBase: 6, conPorVida: 5 };
 function cfgCriacao(m) {
   const c = { ...CRIACAO_PADRAO, ...(m.criacao || {}) };
   for (const k of Object.keys(c)) c[k] = Math.max(0, Math.round(Number(c[k]) || 0));
@@ -2036,25 +2058,25 @@ function refPorNome(m, texto) {
 function rolar(m, ficha, t, quem) {
   const d = 1 + Math.floor(Math.random() * 20);
   quem = quem || ficha.nome || "?";
-  let nome, atr = 0, hab = 0;
-  const partes = [];
+  // O teste usa UM valor só: a habilidade OU o atributo (não soma).
+  // Habilidade sem treino (ou mais fraca que isso) usa metade do atributo ligado a ela.
+  let nome, valor, origem = "";
   if (t.ref.startsWith("h:")) {
     const h = m.habilidades.find(x => x.id === t.ref.slice(2));
     const a = h && m.atributos.find(x => x.id === h.atributoId);
-    hab = h ? valHab(ficha, h) : 0;
-    atr = a ? valAtr(ficha, a) : 40;
-    nome = (h ? h.nome : "?") + (a ? ` (${a.nome})` : "");
-    partes.push({ rot: a ? a.nome : "Base", v: atr });
-    partes.push({ rot: h ? h.nome : "?", v: hab });
+    const hab = h ? valHab(ficha, h) : 0, meio = Math.floor((a ? valAtr(ficha, a) : 40) / 2);
+    nome = h ? h.nome : "?";
+    valor = Math.max(hab, meio);
+    if (hab < meio) origem = `sem treino: metade de ${a ? a.nome : "atributo"}`;
   } else {
     const a = m.atributos.find(x => x.id === t.ref.slice(2));
-    atr = a ? valAtr(ficha, a) : 40;
     nome = a ? a.nome : "?";
-    partes.push({ rot: nome, v: atr });
+    valor = a ? valAtr(ficha, a) : 40;
   }
+  const partes = [{ rot: nome, v: valor }];
   const nomeDc = NOME_DC[t.dc] || "Normal";
   const precisa = DIF_NIVEL[t.dc] ?? 2;
-  const valor = Math.max(0, atr + hab);
+  valor = Math.max(0, valor);
   const faixas = faixasD20(valor);
   const bruto = nivelResultado(d, faixas, 20);          // o que saiu no dado
   const nivel = bruto >= precisa ? bruto : Math.min(bruto, 1); // não alcançou o pedido pela dificuldade → fracasso
@@ -2062,7 +2084,7 @@ function rolar(m, ficha, t, quem) {
   const ficou = bruto !== nivel ? `tirou ${NIVEIS[bruto]}, mas a dificuldade ${nomeDc} pedia ${NIVEIS[precisa]} → ${res}` : res;
   return {
     nivel,
-    dado: { sistema: "d20v", quem, nome, d20: d, partes, total: valor, dc: t.dc, nomeDc, precisa, bruto, res, nivel, faixas },
+    dado: { sistema: "d20v", quem, nome, origem, d20: d, partes, total: valor, dc: t.dc, nomeDc, precisa, bruto, res, nivel, faixas },
     texto: `${quem}: teste de ${nome} (valor ${valor}), dificuldade ${nomeDc}\n🎲 d20: ${d} → ${ficou}`,
     paraIa: `teste de ${nome} (dificuldade ${nomeDc}, precisava de ${NIVEIS[precisa]}): ${bruto !== nivel ? `tirou ${NIVEIS[bruto]}, então o resultado final é ` : "resultado "}${res}`,
   };
@@ -2230,7 +2252,7 @@ async function gerarRegras(m, pedido = "") {
   const instr = `Você está ajudando a criar as regras de um RPG de mesa para este mundo:
 ${resumoMundo(m)}
 ${pedido ? `\nPEDIDO DO JOGADOR: ${corta(pedido, 800)}\n` : ""}
-Os testes funcionam assim: atributo (1 a 100) + habilidade (0 a 100) formam o valor, e rola-se 1d20 (quanto maior, melhor; o valor decide as faixas).
+Os testes funcionam assim: usa-se UM valor, um atributo (1 a 100) ou uma habilidade (0 a 100, mesma escala), e rola-se 1d20 (quanto maior, melhor; o valor decide as faixas).
 Crie regras que combinem com o tema. Responda EXATAMENTE neste formato, um por linha, sem mais nada:
 ATRIBUTO: Nome | descrição curta
 HABILIDADE: Nome | Nome do atributo que ela usa | descrição curta
@@ -3229,10 +3251,12 @@ const A = {
       let n = 0;
       for (const w of lista) {
         if (!w || typeof w !== "object") continue;
-        const velho = !w.escala100;
+        const velho = !w.escala100, hsVelho = !w.habSozinha;
         const novo = Object.assign(Dados.novoMundo(), w);
         novo.escala100 = !velho;
-        migrarEscala100(novo); // arquivo exportado no sistema antigo: converte para d100
+        novo.habSozinha = !hsVelho;
+        migrarEscala100(novo); // arquivo exportado num sistema antigo: converte
+        migrarHabSozinha(novo);
         const i = Dados.mundos.findIndex(x => x.id === novo.id);
         if (i >= 0) { if (substituir) { Dados.mundos[i] = novo; n++; } }
         else { Dados.mundos.push(novo); n++; }
@@ -4011,9 +4035,26 @@ function migrarEscala100(m) {
   return true;
 }
 
+// 🔄 Habilidades que eram SOMADAS ao atributo passam a valer SOZINHAS: ficam maiores (×1,75) e os pontos de criação aumentam
+function migrarHabSozinha(m) {
+  if (!m || m.habSozinha) return false;
+  const fichas = [...m.personagens, ...m.npcs, ...((m.sessao && m.sessao.inimigos) || [])].filter(Boolean);
+  fichas.forEach(f => {
+    garantirFicha(f);
+    Object.keys(f.habilidades).forEach(k => { const v = Number(f.habilidades[k]) || 0; if (v > 0) f.habilidades[k] = clamp(Math.round(v * 1.75), 0, 100); });
+  });
+  if (m.criacao) {
+    const novo = ehArena(m) ? ARENA_CRIACAO : CRIACAO_PADRAO;
+    if (Number(m.criacao.pontosHab) < novo.pontosHab) m.criacao.pontosHab = novo.pontosHab;
+    if (Number(m.criacao.habMaxCriacao) < novo.habMaxCriacao) m.criacao.habMaxCriacao = novo.habMaxCriacao;
+  }
+  m.habSozinha = true;
+  return true;
+}
+
 // ================= Início =================
 Dados.carregar();
-if (Dados.mundos.map(migrarEscala100).some(Boolean)) Dados.salvar();
+if (Dados.mundos.map(w => [migrarEscala100(w), migrarHabSozinha(w)].some(Boolean)).some(Boolean)) Dados.salvar();
 Api.aoAvisar(texto => {
   if (!E.trabalhando) return;
   const el = $("#status-jogo");
