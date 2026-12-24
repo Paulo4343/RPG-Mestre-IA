@@ -16,7 +16,8 @@ function setPath(obj, caminho, valor) {
   x[k[k.length - 1]] = valor;
 }
 
-const valAtr = (p, a) => p.atributos?.[a.id] ?? 40; // (escala 1 a 100; 40 = pessoa comum)
+const MAX_VALOR = 20; // atributos e habilidades vão de 1 a 20 (máximo absoluto)
+const valAtr = (p, a) => p.atributos?.[a.id] ?? 8; // (escala 1 a 20; 8 = pessoa comum)
 const valHab = (p, h) => p.habilidades?.[h.id] ?? 0;
 const valRas = (p, r) => p.rastreadores?.[r.id] ?? r.inicial;
 const nomesGrupo = m => m.personagens.map(p => p.nome || "Sem nome").join(", ");
@@ -45,10 +46,10 @@ function aplicarStats(m, obj, texto) {
     const mm = t.match(new RegExp("(?:^|[^a-z0-9])" + escRe(norm(nome)) + "\\s*[:=]?\\s*\\(?\\+?(-?\\d+)"));
     return mm ? parseInt(mm[1], 10) : null;
   };
-  // (se a IA ainda escrever no jeito antigo, de 1 a 5, converte para a escala de 1 a 100)
-  const escala = v => (v > 0 && v <= 5 ? v * 15 : v); // (atributo 1 a 5 não existe mais na escala nova)
-  m.atributos.forEach(a => { const v = pega(a.nome); if (v != null) obj.atributos[a.id] = clamp(escala(v), 1, 100); });
-  m.habilidades.forEach(h => { const v = pega(h.nome); if (v != null) obj.habilidades[h.id] = clamp(v, 0, 100); });
+  // (se a IA ainda escrever no jeito antigo, de 1 a 100, converte para a escala de 1 a 20)
+  const escala = v => (v > MAX_VALOR ? Math.round(v / 5) : v);
+  m.atributos.forEach(a => { const v = pega(a.nome); if (v != null) obj.atributos[a.id] = clamp(escala(v), 1, MAX_VALOR); });
+  m.habilidades.forEach(h => { const v = pega(h.nome); if (v != null) obj.habilidades[h.id] = clamp(escala(v), 0, MAX_VALOR); });
   const vida = atrCon(m) ? rasVida(m) : null;
   m.rastreadores.forEach(r => {
     if (vida && r.id === vida.id) return; // a Vida vem da Constituição
@@ -59,8 +60,8 @@ function aplicarStats(m, obj, texto) {
 }
 
 // Formato que a IA usa para escrever a ficha de um NPC
-const formatoStats = m => `ATRIBUTOS: ${m.atributos.map(a => a.nome + " N").join(", ")} (N de 1 a 100; 40 = pessoa comum, 60 = bom, 75 ou mais = excepcional)
-HABILIDADES: só as que ele treinou, ex.: ${m.habilidades.slice(0, 2).map(h => h.nome + " N").join(", ")} (N de 1 a 100, mesma escala dos atributos; 40 = treinado, 60 = experiente, 75+ = mestre). Opções: ${m.habilidades.map(h => h.nome).join(", ")}
+const formatoStats = m => `ATRIBUTOS: ${m.atributos.map(a => a.nome + " N").join(", ")} (N de 1 a 20; 8 = pessoa comum, 12 = bom, 15 ou mais = excepcional, 20 = o máximo possível)
+HABILIDADES: só as que ele treinou, ex.: ${m.habilidades.slice(0, 2).map(h => h.nome + " N").join(", ")} (N de 1 a 20, mesma escala dos atributos; 8 = treinado, 12 = experiente, 15+ = mestre). Opções: ${m.habilidades.map(h => h.nome).join(", ")}
 ${(() => {
   const vida = atrCon(m) ? rasVida(m) : null;
   const rs = m.rastreadores.filter(r => !vida || r.id !== vida.id);
@@ -78,7 +79,7 @@ function camposRas(m, ficha, b) {
   return `<div class="nums">${m.rastreadores.map(r => vida && r.id === vida.id
     ? `<label class="num">${esc(r.nome)}<input type="number" value="${vidaMax(m, ficha)}" disabled data-vida="${ficha.id}"></label>`
     : num(r.nome, `${b}.rastreadores.${r.id}`, valRas(ficha, r), r.min, r.max)).join("")}</div>
-    ${vida ? `<p class="sub">❤️ ${esc(vida.nome)} máxima = ${cfgCriacao(m).vidaBase} + ${esc(atrCon(m).nome)} ÷ ${cfgCriacao(m).conPorVida}.</p>` : ""}`;
+    ${vida ? `<p class="sub">❤️ ${esc(vida.nome)} máxima = ${cfgCriacao(m).vidaBase} + ${esc(atrCon(m).nome)}${cfgCriacao(m).conPorVida > 1 ? " ÷ " + cfgCriacao(m).conPorVida : ""}.</p>` : ""}`;
 }
 
 // Lê respostas da IA no formato "CHAVE: valor"
@@ -114,6 +115,21 @@ function campo(rotulo, caminho, valor, o = {}) {
 function num(rotulo, caminho, valor, min, max) {
   return `<label class="num">${esc(rotulo)}<input type="number" data-c="${caminho}" value="${esc(valor)}" min="${min}" max="${max}"></label>`;
 }
+// 📊 Cartão de atributo/habilidade: nome, número grande, − / + e barrinha até 20
+// (attr = "data-c" ou "data-cv"; sem caminho = só mostra, travado)
+const nivelStat = v => (v >= 15 ? "s-top" : v >= 10 ? "s-bom" : v >= 6 ? "s-comum" : "s-fraco");
+function stat(rotulo, caminho, valor, min, max, o = {}) {
+  const v = Number(valor) || 0, attr = o.attr || "data-c";
+  const sub = o.sub ? `<small>${esc(o.sub)}</small>` : "";
+  const meio = caminho
+    ? `<div class="stat-ctrl"><button type="button" class="passo" data-passo="-1" tabindex="-1" aria-label="menos">−</button>
+        <input type="number" ${attr}="${caminho}" value="${esc(v)}" min="${min}" max="${max}">
+        <button type="button" class="passo" data-passo="1" tabindex="-1" aria-label="mais">+</button></div>`
+    : `<div class="stat-ctrl"><b class="stat-val">${esc(v)}</b></div>`;
+  return `<div class="stat ${nivelStat(v)} ${caminho ? "" : "fixo"}" style="--v:${clamp(v / MAX_VALOR, 0, 1)}">
+    <div class="stat-nome">${esc(rotulo)}${sub}</div>${meio}<div class="stat-barra"><i></i></div></div>`;
+}
+const siglaAtr = (m, h) => { const a = m.atributos.find(x => x.id === h.atributoId); return a ? a.nome.slice(0, 3) : ""; };
 function criarComIa(tipo, dica) {
   return `<div class="card criar"><input id="ideia-${tipo}" placeholder="${esc(dica)}"><button class="ia" data-a="criarIa" data-tipo="${tipo}">✨ Criar com IA</button></div>`;
 }
@@ -292,8 +308,8 @@ function abaNpcs(m) {
       ${campo("Segredos / notas (só o mestre sabe)", `${b}.notas`, n.notas, { linhas: 2 })}
       <details class="stats" ${E.npcAberto === n.id ? "open" : ""}><summary>📊 Ficha do NPC ${n.revelado ? "(revelada)" : "(oculta dos jogadores)"}</summary>
         <button class="ia" data-a="statsNpc" data-i="${i}">✨ Sugerir ficha com IA</button>
-        <h4>Atributos (1 a 100 · 40 = pessoa comum)</h4><div class="nums">${m.atributos.map(a => num(a.nome, `${b}.atributos.${a.id}`, valAtr(n, a), 1, 100)).join("")}</div>
-        <h4>Habilidades (0 a 100 · 15 = treinado)</h4><div class="nums">${m.habilidades.map(h => num(h.nome, `${b}.habilidades.${h.id}`, valHab(n, h), 0, 100)).join("")}</div>
+        <h4>Atributos (1 a 20 · 8 = pessoa comum)</h4><div class="stats-grade">${m.atributos.map(a => stat(a.nome, `${b}.atributos.${a.id}`, valAtr(n, a), 1, MAX_VALOR)).join("")}</div>
+        <h4>Habilidades (0 a 20 · 8 = treinado)</h4><div class="stats-grade">${m.habilidades.map(h => stat(h.nome, `${b}.habilidades.${h.id}`, valHab(n, h), 0, MAX_VALOR, { sub: siglaAtr(m, h) })).join("")}</div>
         <h4>Rastreadores</h4>${comecou
           ? `<div class="nums">${m.rastreadores.map(r => `<label class="num">${esc(r.nome)}<input type="number" value="${esc(valRas(n, r))}" disabled></label>`).join("")}</div>
              <p class="sub">🔒 A aventura já começou: os rastreadores mudam sozinhos conforme a história.</p>`
@@ -331,16 +347,17 @@ function abaRegras(m) {
       <div class="campo"><div class="rot"><label>⚔️ Contra-atacar usa</label></div>${opRef("contra", refReacao(m, "contra"))}</div>
     </div>
     <p class="sub">Os personagens ganham XP ao vencer inimigos, superar desafios e descobrir coisas importantes. Para subir do nível N para o N+1 precisa de N × (XP por nível).</p>
-    <div class="nums">${num("XP por nível", "combate.xpNivel", c.xpNivel, 10, 1000)}${num("Pontos por nível", "combate.pontosNivel", c.pontosNivel, 1, 50)}${num("Atributo máximo", "combate.atrMax", c.atrMax, 20, 200)}</div></div>`;
+    <div class="nums">${num("XP por nível", "combate.xpNivel", c.xpNivel, 10, 1000)}${num("Pontos por nível", "combate.pontosNivel", c.pontosNivel, 1, 20)}</div>
+    <p class="sub">Cada ponto de nível aumenta 1 atributo em +1. Nenhum atributo ou habilidade passa de ${MAX_VALOR}.</p></div>`;
   return `<div class="card"><p><b>Como funcionam os testes (d20):</b> o mestre escolhe <b>um</b> atributo <b>ou</b> uma habilidade (esse é o <b>valor</b>, sem somar) e o jogo rola <b>1d20</b>: quanto <b>maior</b> o número, melhor.
-    O valor decide as faixas: cada número do d20 vale 5, então quanto maior o valor, mais fácil.</p>
-    <p class="sub">Com valor 50: 💀 <b>FRACASSO EXTREMO</b> até 5 · ❌ <b>FRACASSO</b> 6 a 9 · ✅ <b>NORMAL</b> 10+ · 💪 <b>BOM</b> 15+ · 🌟 <b>EXTREMO</b> 18+.
-    Com valor 70 tudo desce 4 (Normal 6+, Bom 11+, Extremo 14+). Tirar 1 é sempre fracasso extremo; tirar 20 é sempre extremo.</p>
+    O valor (de 1 a 20) decide as faixas: cada ponto a mais deixa tudo 1 número mais fácil no d20.</p>
+    <p class="sub">Com valor 10: 💀 <b>FRACASSO EXTREMO</b> até 5 · ❌ <b>FRACASSO</b> 6 a 9 · ✅ <b>NORMAL</b> 10+ · 💪 <b>BOM</b> 15+ · 🌟 <b>EXTREMO</b> 18+.
+    Com valor 14 tudo desce 4 (Normal 6+, Bom 11+, Extremo 14+). Tirar 1 é sempre fracasso extremo; tirar 20 é sempre extremo.</p>
     <p class="sub"><b>Dificuldade</b> (o mestre escolhe) = o resultado mínimo que precisa sair: <b>Normal</b> → precisa de ✅ NORMAL · <b>Difícil</b> → precisa de 💪 BOM ·
     <b>Muito difícil</b> → precisa de 🌟 EXTREMO. Se não alcançar, vira ❌ FRACASSO.</p>
     <button class="ia" data-a="sugerirRegras">✨ Sugerir regras para este mundo (substitui as atuais)</button></div>${cardCriacao(m)}${combate}
-    <div class="card"><h3>Atributos</h3><p class="sub">De 1 a 100. Os personagens começam com ${cfgCriacao(m).atrBase} em cada atributo e distribuem os pontos de criação; depois sobem com os níveis.</p>${atr}<button data-a="adicionar" data-lista="atributos">➕ Atributo</button></div>
-    <div class="card"><h3>Habilidades</h3><p class="sub">Valor próprio, de 0 a 100 (40 = treinado, 60 = experiente, 75+ = mestre). O teste usa a habilidade <b>ou</b> o atributo, sem somar. Sem treino, a habilidade vale metade do atributo ligado a ela.</p>${hab}<button data-a="adicionar" data-lista="habilidades">➕ Habilidade</button></div>
+    <div class="card"><h3>Atributos</h3><p class="sub">De 1 a 20. Os personagens começam com ${cfgCriacao(m).atrBase} em cada atributo e distribuem os pontos de criação; depois sobem com os níveis.</p>${atr}<button data-a="adicionar" data-lista="atributos">➕ Atributo</button></div>
+    <div class="card"><h3>Habilidades</h3><p class="sub">Valor próprio, de 0 a 20 (8 = treinado, 12 = experiente, 15+ = mestre). O teste usa a habilidade <b>ou</b> o atributo, sem somar. Sem treino, a habilidade vale metade do atributo ligado a ela.</p>${hab}<button data-a="adicionar" data-lista="habilidades">➕ Habilidade</button></div>
     <div class="card"><h3>Rastreadores</h3><p class="sub">Valores que mudam durante o jogo: vida, fome, sanidade, ouro...
       ${atrCon(m) && rasVida(m) ? ` O máximo e o inicial de <b>${esc(rasVida(m).nome)}</b> são ignorados: ela é calculada pela ${esc(atrCon(m).nome)} (veja "Criação de personagem").` : ""}</p>${ras}<button data-a="adicionar" data-lista="rastreadores">➕ Rastreador</button></div>`;
 }
@@ -350,18 +367,18 @@ function cardCriacao(m) {
   const c = cfgCriacao(m), con = atrCon(m), vida = rasVida(m);
   const vm = x => c.vidaBase + Math.floor(x / c.conPorVida);
   const exemplo = con && vida
-    ? `Com ${con.nome} 20: ${vm(20)} de ${vida.nome} · 40: ${vm(40)} · 60: ${vm(60)} · 80: ${vm(80)}.`
+    ? `Com ${con.nome} 4: ${vm(4)} de ${vida.nome} · 8: ${vm(8)} · 12: ${vm(12)} · 16: ${vm(16)} · 20: ${vm(20)}.`
     : "⚠️ Este mundo não tem um atributo de Constituição: a Vida usa o máximo do rastreador.";
   return `<div class="card"><h3>🧙 Criação de personagem (nível 1)</h3>
-    <p class="sub">Os atributos vão de 1 a 100. Todo personagem começa com os atributos em <b>${c.atrBase}</b> e as habilidades em 0, e distribui estes pontos.
-    Os padrões (120 e 60) deixam um personagem de nível 1 equilibrado: bom em poucas coisas, comum no resto. Os NPCs não seguem esse limite.</p>
+    <p class="sub">Atributos e habilidades vão de 1 a ${MAX_VALOR}. Todo personagem começa com os atributos em <b>${c.atrBase}</b> e as habilidades em 0, e distribui estes pontos
+    <b>como quiser</b>: pode colocar tudo numa coisa só (até ${MAX_VALOR}). Os padrões (${CRIACAO_PADRAO.pontosAtr} e ${CRIACAO_PADRAO.pontosHab}) deixam um personagem um pouco acima de uma pessoa comum (8). Os NPCs não seguem esse limite.</p>
     <div class="nums">
-      ${num("Atributo inicial", "criacao.atrBase", c.atrBase, 1, 90)}${num("Pontos de atributo", "criacao.pontosAtr", c.pontosAtr, 0, 600)}${num("Atributo máx. no nível 1", "criacao.atrMaxCriacao", c.atrMaxCriacao, 1, 100)}
-      ${num("Pontos de habilidade", "criacao.pontosHab", c.pontosHab, 0, 400)}${num("Habilidade máx. no nível 1", "criacao.habMaxCriacao", c.habMaxCriacao, 0, 100)}
+      ${num("Atributo inicial", "criacao.atrBase", c.atrBase, 1, MAX_VALOR)}${num("Pontos de atributo", "criacao.pontosAtr", c.pontosAtr, 0, 100)}
+      ${num("Pontos de habilidade", "criacao.pontosHab", c.pontosHab, 0, 100)}
     </div>
     <h4>❤️ Vida</h4>
-    <p class="sub">Vida máxima = base + ${con ? esc(con.nome) : "Constituição"} ÷ (quanto de ${con ? esc(con.nome) : "Constituição"} vale 1 de vida). Ao subir a ${con ? esc(con.nome) : "Constituição"} com pontos de nível, a Vida máxima também sobe.</p>
-    <div class="nums">${num("Vida base", "criacao.vidaBase", c.vidaBase, 0, 100)}${num(`${con ? con.nome : "Constituição"} por 1 de vida`, "criacao.conPorVida", c.conPorVida, 1, 50)}</div>
+    <p class="sub">Vida máxima = base + ${con ? esc(con.nome) : "Constituição"}${c.conPorVida > 1 ? " ÷ " + c.conPorVida : ""}. Ao subir a ${con ? esc(con.nome) : "Constituição"} com pontos de nível, a Vida máxima também sobe.</p>
+    <div class="nums">${num("Vida base", "criacao.vidaBase", c.vidaBase, 0, 100)}${num(`${con ? con.nome : "Constituição"} por 1 de vida`, "criacao.conPorVida", c.conPorVida, 1, 10)}</div>
     <p class="sub">${esc(exemplo)}</p></div>`;
 }
 
@@ -425,14 +442,14 @@ function telaPersonagens(m) {
         ${p.novoNaAventura ? `<div class="aviso-novo">🆕 Personagem novo: distribua os pontos e clique em <b>✅ Entrar na aventura</b>. Depois disso a ficha fica travada como a dos outros.</div>` : ""}
         ${!emCriacao(m, p)
           ? `<h4>Atributos · ⭐ Nível ${p.nivel || 1}</h4>
-             <div class="nums">${m.atributos.map(a => `<label class="num">${esc(a.nome)}<input type="number" value="${esc(valAtr(p, a))}" disabled></label>`).join("")}</div>
+             <div class="stats-grade">${m.atributos.map(a => stat(a.nome, "", valAtr(p, a))).join("")}</div>
              <h4>Habilidades</h4>
-             <div class="nums">${m.habilidades.map(h => `<label class="num">${esc(h.nome)}<input type="number" value="${esc(valHab(p, h))}" disabled></label>`).join("")}</div>
+             <div class="stats-grade">${m.habilidades.map(h => stat(h.nome, "", valHab(p, h), 0, 0, { sub: siglaAtr(m, h) })).join("")}</div>
              <p class="sub">🔒 Durante a aventura, os atributos só sobem com os pontos ganhos ao subir de nível (na tela do jogo).</p>`
-          : `<h4>Atributos (começam em ${cr.atrBase}, até ${cr.atrMaxCriacao} no nível 1) · <span class="pts" id="pts-atr-${p.id}">${textoPontos(cr.pontosAtr - gastosAtr(m, p))}</span></h4>
-             <div class="nums">${m.atributos.map(a => num(a.nome, `${b}.atributos.${a.id}`, valAtr(p, a), cr.atrBase, cr.atrMaxCriacao)).join("")}</div>
-             <h4>Habilidades (0 a ${cr.habMaxCriacao} no nível 1) · <span class="pts" id="pts-hab-${p.id}">${textoPontos(cr.pontosHab - gastosHab(m, p))}</span></h4>
-             <div class="nums">${m.habilidades.map(h => num(h.nome, `${b}.habilidades.${h.id}`, valHab(p, h), 0, cr.habMaxCriacao)).join("")}</div>`}
+          : `<h4>Atributos (começam em ${cr.atrBase}, até ${cr.atrMaxCriacao}) · <span class="pts" id="pts-atr-${p.id}">${textoPontos(cr.pontosAtr - gastosAtr(m, p))}</span></h4>
+             <div class="stats-grade">${m.atributos.map(a => stat(a.nome, `${b}.atributos.${a.id}`, valAtr(p, a), cr.atrBase, cr.atrMaxCriacao)).join("")}</div>
+             <h4>Habilidades (0 a ${cr.habMaxCriacao}) · <span class="pts" id="pts-hab-${p.id}">${textoPontos(cr.pontosHab - gastosHab(m, p))}</span></h4>
+             <div class="stats-grade">${m.habilidades.map(h => stat(h.nome, `${b}.habilidades.${h.id}`, valHab(p, h), 0, cr.habMaxCriacao, { sub: siglaAtr(m, h) })).join("")}</div>`}
         <h4>Rastreadores</h4>${!emCriacao(m, p)
           ? `<div class="nums">${m.rastreadores.map(r => `<label class="num">${esc(r.nome)}<input type="number" value="${esc(valRas(p, r))}" disabled></label>`).join("")}</div>
              <p class="sub">🔒 A aventura já começou: os rastreadores mudam sozinhos conforme a história. Para editar, recomece a aventura.</p>`
@@ -726,7 +743,7 @@ function blocoNivel(m, p, i) {
   const pontos = p.pontos > 0
     ? `<div class="pontos">⭐ ${p.pontos} ponto(s) para distribuir:<div>${m.atributos.map(a => {
         const v = valAtr(p, a);
-        return `<button class="mini" data-a="subirAtr" data-i="${i}" data-atr="${a.id}" ${v >= c.atrMax ? "disabled" : ""} title="Gastar até 5 pontos (+5)">+5 ${esc(a.nome)} (${v})</button>`;
+        return `<button class="mini" data-a="subirAtr" data-i="${i}" data-atr="${a.id}" ${v >= c.atrMax ? "disabled" : ""} title="Gastar 1 ponto (+1)">+1 ${esc(a.nome)} (${v})</button>`;
       }).join("")}</div></div>`
     : "";
   return `<div class="ras"><span>⭐ Nível ${nv}</span><b class="sub">${xp} / ${prox} XP</b></div>
@@ -924,12 +941,14 @@ function telaJogo(m) {
       </details>`;
 
   const lado = ehArena(m) ? ladoLutadores(m) : ladoInimigos(m, m.personagens[s.ativo]);
+  const lay = lerLayout();
   return `<div class="jogo ${lado ? "com-inimigos" : ""}"><aside>${grupo}</aside><section>
-    <div id="log" class="log">${s.mensagens.map(htmlMensagem).join("") || `<p class="sub">A aventura ainda não começou.</p>`}</div>
+    <div id="log" class="log" ${lay.log ? `style="max-height:${lay.log}px"` : ""}>${s.mensagens.map(htmlMensagem).join("") || `<p class="sub">A aventura ainda não começou.</p>`}</div>
     <div class="linha"><div id="status-jogo" class="sub">${E.trabalhando ? "⏳ " + esc(E.trabalhando) + "..." : ""}</div>
       ${E.trabalhando ? `<button class="perigo mini" data-a="cancelarIa">⛔ Cancelar</button>` : ""}</div>
     <div id="vagaImg"></div>
-    <div class="card controles">${controles}</div></section>${lado}</div>`;
+    <div class="puxador" title="Arraste para cima ou para baixo para mudar o tamanho · duplo clique volta ao normal"><span></span></div>
+    <div class="card controles ${lay.ctrl ? "ajustada" : ""}" ${lay.ctrl ? `style="height:${lay.ctrl}px"` : ""}>${controles}</div></section>${lado}</div>`;
 }
 
 // ================= IA: montagem dos pedidos =================
@@ -1109,28 +1128,164 @@ async function fazerCapa(m) {
   Dados.salvar();
 }
 
+// 🧍 Aparência FIXA de cada personagem, em inglês, para sair parecido em todas as cenas.
+// Vem do prompt do retrato (o que gerou a imagem que o jogador conhece) + a aparência escrita.
+// Fica guardada na ficha (x.visual) e só é refeita quando a aparência ou o retrato mudam.
+const hashTexto = s => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return String(h); };
+function semEstilo(m, prompt) {
+  const estilo = String(m.estiloImagem || "").trim().replace(/[.,;\s]+$/, "");
+  let p = String(prompt || "").replace(/\.?\s*Art style:[\s\S]*$/i, "");
+  if (estilo && p.startsWith(estilo)) p = p.slice(estilo.length).replace(/^[.,;\s]+/, "");
+  return p;
+}
+async function visualDe(m, x) {
+  const fonte = [
+    x.retratoPrompt && `PORTRAIT PROMPT (most important, the player knows this look): ${semEstilo(m, x.retratoPrompt)}`,
+    x.aparencia && `Appearance: ${x.aparencia}`,
+    x.tipo && `Creature/enemy type: ${x.tipo}`,
+    x.descricao && `Description: ${x.descricao}`,
+    (x.conceito || x.papel) && `Role: ${x.conceito || x.papel}`,
+  ].filter(Boolean).join("\n");
+  if (!fonte) return "";
+  const chave = hashTexto(fonte);
+  if (x.visual && x.visual.chave === chave && x.visual.texto) return x.visual.texto;
+  const t = await Api.texto(`Summarize how this character LOOKS, as a tag list for an AI image generator, in English.
+- 20 to 35 words, comma-separated, most recognizable features first.
+- Include: gender and approximate age (or creature type), skin tone, hair color and style, eye color, body build, distinctive marks (scars, tattoos, ears, horns, fur color), outfit with colors and materials, main weapon or item.
+- Only facts from the text below (keep the exact colors). No names, no background, no pose, no lighting, no art style.
+
+${corta(fonte, 1200)}
+
+Reply with ONLY the tags.`);
+  const texto = (linhas(t).find(l => !/^(tags|here|sure)/i.test(l)) || t).replace(/^["']|["']$/g, "").replace(/[.\s]+$/, "").slice(0, 300);
+  x.visual = { chave, texto };
+  return texto;
+}
+
+// Troca [A], [B]... pela aparência fixa de cada um. Se a IA esqueceu algum, ele entra no fim.
+// (curto = só os traços mais marcantes, para a aparência não "engolir" a ação)
+// A aparência entra na 1ª vez que a pessoa aparece; nas outras, só um apelido curto (ex.: "the red-haired woman").
+const tagsVisual = v => String(v || "").split(",").map(s => s.trim()).filter(Boolean);
+function trocarFiguras(texto, figuras, curto) {
+  let t = texto;
+  figuras.forEach(f => {
+    const re = new RegExp("\\[\\s*" + f.letra + "\\s*\\]", "g");
+    const tags = tagsVisual(f.visual);
+    const desc = tags.length ? `(${(curto ? tags.slice(0, 6) : tags).join(", ")})` : f.nomeEn;
+    const apelido = tags.length ? tags.slice(0, 2).join(" ") : f.nomeEn;
+    let primeira = true;
+    if (re.test(t)) t = t.replace(re, () => { const r = primeira ? desc : apelido; primeira = false; return r; });
+    else t += `, ${desc}`;
+  });
+  return t.replace(/\[[A-Z]\]/g, "").replace(/\s{2,}/g, " ");
+}
+const listaFiguras = figuras => figuras.map(f => `[${f.letra}] = ${f.nome}${f.inimigo ? " (enemy)" : ""}${f.visual ? ` — looks: ${f.visual}` : ""}`).join("\n");
+
 // Prompt detalhado para ilustrar uma cena (cenário + ação do momento)
-async function promptCena(m, cena, acao, presentes) {
+// figuras: [{ letra, nome, visual, inimigo }] — quem aparece (a aparência é colocada pelo jogo, não pela IA)
+async function promptCena(m, cena, acao, figuras, combate) {
   const mundoInfo = `${m.genero || ""}. ${corta(m.descricao, 300)}`.trim();
-  const t = await Api.texto(`You write prompts for an AI image generator. Write ONE detailed prompt, in English, that illustrates the KEY MOMENT of this RPG scene.
+  if (combate) return promptBatalha(m, cena, acao, figuras, combate, mundoInfo);
+  const t = await Api.texto(`You write prompts for an AI image generator. Write ONE prompt, in English, that illustrates the KEY MOMENT of this RPG scene.
 
 WORLD (use it for era, architecture, technology, clothing): ${mundoInfo}
 ${acao ? `\nWHAT THE PLAYER JUST DID: ${corta(acao, 300)}\n` : ""}
 SCENE (narration):
 ${corta(cena, 1000)}
-${presentes.length ? `\nCHARACTERS IN THE SCENE (describe their looks, never their names):\n${presentes.join("\n")}\n` : ""}
+${figuras.length ? `\nCHARACTERS (refer to them ONLY with their tag, like [A]; their looks will be inserted automatically, so do NOT describe hair, clothes or face):\n${listaFiguras(figuras)}\n` : ""}
 Rules:
-- Comma-separated visual details, 60 to 90 words, the most important first.
-- Pick the single most dramatic instant of the scene and freeze it.
-- Cover, in this order: the ACTION happening right now (who does what to whom, with dynamic verbs like "swinging a sword at", "leaping over", "pointing at"), each character's pose, expression and position in the frame, then the SETTING in detail (place, architecture or landscape, objects, textures, weather, time of day), atmosphere, lighting and colors, camera angle and framing (e.g. "dynamic low angle, wide shot, cinematic composition").
-- Include small environmental details that make the place feel alive (dust, sparks, smoke, rain, crowds, debris, vegetation, signs of use).
-- If something is not described, invent details that fit the scene and the world. Never contradict the narration.
+- Comma-separated, 40 to 70 words (not counting the tags), the most important first.
+- Show EXACTLY what the narration describes right now; do not invent other events.
+- Start with the action: who does what (e.g. "[A] kneeling beside a campfire, handing a map to [B]"), with each character's pose, expression and position in the frame (left, right, foreground).
+- Then the SETTING (place, architecture or landscape, key objects, weather, time of day), lighting and colors, camera framing (e.g. "medium wide shot, cinematic composition").
 - No names, no full sentences, no quotes, no text or letters in the image.
-- Do NOT write any art style, medium or rendering words (no "photorealistic", "realistic", "digital painting", "oil painting", "anime", "8k", "highly detailed" and so on): the art style of this world is added separately. Describe only WHAT is in the picture.
+- Do NOT write any art style, medium or rendering words (no "photorealistic", "digital painting", "anime", "8k" and so on): the art style is added separately.
 
 Reply with ONLY the prompt.`);
   const l = linhas(t).find(x => !/^(prompt|here)/i.test(x)) || t;
-  return comEstilo(m, l.replace(/^["']|["']$/g, "").slice(0, 800));
+  return comEstilo(m, trocarFiguras(l.replace(/^["']|["']$/g, ""), figuras).slice(0, 1200));
+}
+
+// ⚔️ Prompt de BATALHA: um golpe congelado, os lutadores bem posicionados (esquerda × direita), arma e impacto claros
+async function promptBatalha(m, cena, acao, figuras, combate, mundoInfo) {
+  const t = await Api.texto(`You write prompts for an AI image generator. Write ONE prompt, in English, for an ACTION SHOT of the fight in this RPG scene.
+
+WORLD (era, weapons, armor, technology): ${mundoInfo}
+${combate.local ? `PLACE: ${corta(combate.local, 250)}\n` : ""}${acao ? `WHAT THE PLAYER JUST DID: ${corta(acao, 300)}\n` : ""}${combate.rolagens.length ? `DICE RESULTS (they decide if the blow lands, is blocked, dodged or misses):\n${combate.rolagens.join("\n")}\n` : ""}
+SCENE (narration):
+${corta(cena, 1000)}
+${figuras.length ? `\nFIGHTERS (refer to them ONLY with their tag, like [A]; their looks will be inserted automatically, so do NOT describe hair, clothes or face):\n${listaFiguras(figuras)}\n` : ""}
+Rules:
+- Comma-separated, 40 to 70 words (not counting the tags), the most important first.
+- The prompt MUST BEGIN with the attacker's tag and the attack of THIS TURN (e.g. "[A] slashing a curved sword at [B]..."). Use each tag once if possible.
+- Spend most of the words on the action of this turn (the blow, the reaction, the impact). The setting gets only a few words at the end.
+- EVERYONE IS IN MOTION: use strong action verbs (lunging, slashing, leaping, dodging, crashing, recoiling). Never write "standing", "posing", "facing the viewer" or "portrait".
+- Show EXACTLY the moment the narration describes (same attacker, same target, same weapon, same outcome). Do not invent a different fight.
+- Freeze ONE instant: e.g. "[A] swinging a longsword down at [B], [B] raising a round shield to block, sparks flying". Put the attacker on the left and the target on the right, facing each other.
+- Pose and expression for each (lunging, staggering, gritted teeth, fierce eyes) and the weapon IN THEIR HANDS.
+- Impact details: sparks, motion trail of the weapon, dust, flying cloth, magic energy; a little blood only if someone was wounded.
+- Then the battleground in a few words, lighting, and camera: "dynamic angle, wide action shot, full body, cinematic composition".
+- No names, no full sentences, no quotes, no text or letters, no UI.
+- Do NOT write any art style, medium or rendering words: the art style is added separately.
+
+Reply with ONLY the prompt.`);
+  const l = linhas(t).find(x => !/^(prompt|here)/i.test(x)) || t;
+  // ⚔️ Ordem que o gerador entende como LUTA: 1) "cena de luta" + o golpe (com apelidos curtos),
+  // 2) a aparência de cada lutador, 3) o estilo, curto, no fim.
+  const semPose = tagsVisual => tagsVisual.filter(s => !/portrait|upper body|close-?up|looking at|standing|posing|pose|headshot|background|lighting/i.test(s));
+  let acaoP = l.replace(/^["']|["']$/g, "");
+  const aparencias = [];
+  figuras.forEach(f => {
+    const tags = semPose(tagsVisual(f.visual));
+    const apelido = tags.length ? `the ${tags.slice(0, 2).join(" ")}` : f.nomeEn;
+    const re = new RegExp("\\[\\s*" + f.letra + "\\s*\\]", "g");
+    acaoP = acaoP.replace(re, apelido);
+    if (tags.length) aparencias.push(`${apelido}: ${tags.slice(0, 7).join(", ")}`);
+  });
+  acaoP = acaoP.replace(/\[[A-Z]\]/g, "").replace(/\s{2,}/g, " ").replace(/[.,;\s]+$/, "").slice(0, 700);
+  const estilo = String(m.estiloImagem || "").trim().split(",").map(s => s.trim()).filter(Boolean).slice(0, 3).join(", ");
+  return `epic fight scene, mid-combat, ${acaoP}, dynamic action shot, motion blur, full body, correct anatomy, weapons held in hands`
+    + `${aparencias.length ? `. ${aparencias.join(". ")}` : ""}${estilo ? `. Style: ${estilo}` : ""}`;
+}
+
+// A cena é de LUTA? Só quando esta jogada teve ataque/reação nos dados, ou num duelo da arena.
+function infoCombate(m, p, rolagensMsgs, acaoTexto) {
+  const atk = rolagensMsgs.filter(x => /⚔️|🛡️|💨|ataca|defend|esquiv|contra-ata/i.test(`${x.texto || ""} ${(x.dado && x.dado.acao) || ""}`));
+  const duelo = ehArena(m) && m.sessao.duelo && !m.sessao.duelo.fim;
+  // a ação escrita pelo jogador é claramente um ataque?
+  const atacou = /\b(ataco|ataca|golpeio|golpeia|acerto|corto|cravo|esfaqueio|apunhalo|atiro|disparo|soco|chuto|chuta|investo|avanco contra|arremesso|lanco .* (contra|em)|desfiro|brando|ergo .* contra|parto para cima)/.test(norm(acaoTexto || ""));
+  if (!atk.length && !duelo && !atacou) return null;
+  const l = p && localDe(m, p);
+  return {
+    local: l ? `${l.nome}: ${l.descricao || ""}` : "",
+    rolagens: rolagensMsgs.map(x => x.dado).filter(Boolean).slice(-4)
+      .map(d => `${d.quem}: ${d.nome}${d.acao ? ` (${d.acao})` : ""} → ${d.res}`),
+  };
+}
+
+// Quem aparece na imagem: personagens e NPCs citados na narração (+ inimigos citados, se for luta). No máximo 3.
+async function figurasDaCena(m, texto, quem, combate) {
+  const f = norm(texto);
+  const citado = nome => { const n = norm(nome || ""), p1 = norm(String(nome || "").split(" ")[0]); return !!n && (f.includes(n) || (p1.length >= 3 && f.includes(p1))); };
+  let lista = [...m.personagens, ...m.npcs].filter(x => !x.morto || citado(x.nome)).filter(x => citado(x.nome));
+  if (quem && !lista.includes(quem) && combate) lista.unshift(quem);
+  if (quem && lista.includes(quem)) lista = [quem, ...lista.filter(x => x !== quem)]; // quem agiu primeiro
+  if (combate && quem) {
+    const vistos = new Set();
+    inimigosDe(m, quem).filter(x => citado(x.nome) || citado(x.tipo)).forEach(x => {
+      if (vistos.has(norm(x.tipo))) return; // um de cada tipo basta
+      vistos.add(norm(x.tipo));
+      lista.push(x);
+    });
+  }
+  lista = lista.slice(0, 3);
+  const figs = [];
+  for (const x of lista) {
+    let visual = "";
+    try { visual = await visualDe(m, x); } catch {}
+    figs.push({ letra: "ABC"[figs.length], nome: x.nome || x.tipo || "?", visual, inimigo: !!x.inimigo, nomeEn: x.tipo || "a figure" });
+  }
+  return figs;
 }
 
 // Marcações que o mestre escreve no fim: [Nome: Vida -2] [Nome: +item Corda] [Nome: -item Tocha]
@@ -1581,7 +1736,7 @@ Dificuldades (pense no quanto a tarefa é difícil para uma pessoa comum e na fo
 - Muito difícil: quase impossível ou adversário muito superior; precisa de um resultado EXTREMO.
 (Coisas fáceis não precisam de teste.)
 
-Se a ação for um ATAQUE contra alguém, diga também: o alvo; o dano se acertar em cheio (de 1 a ${maxDano}: soco 1, faca 2, espada ou flecha ${Math.max(2, Math.round(maxDano * 0.6))}, arma pesada ${maxDano}); e como o alvo reage, de acordo com quem ele é e a situação (Defender, Esquivar, Contra-atacar ou Nenhuma; alguém pego de surpresa, preso ou indefeso não reage).
+Se a ação for um ATAQUE contra alguém, a dificuldade é SEMPRE Normal (escreva Normal; a força do adversário já entra pela reação dele). Diga também: o alvo; o dano se acertar em cheio (de 1 a ${maxDano}: soco 1, faca 2, espada ou flecha ${Math.max(2, Math.round(maxDano * 0.6))}, arma pesada ${maxDano}); e como o alvo reage, de acordo com quem ele é e a situação (Defender, Esquivar, Contra-atacar ou Nenhuma; alguém pego de surpresa, preso ou indefeso não reage).
 
 Responda com UMA linha só, num destes formatos:
 ${refFixo ? "" : "TESTE: nenhum\n"}TESTE: <habilidade ou atributo> | <dificuldade>
@@ -1596,11 +1751,13 @@ TESTE: <habilidade ou atributo> | <dificuldade> | ATAQUE: <nome do alvo> | DANO:
   const d = norm(partes[1] || "");
   const dc = (d.includes("muito") || d.includes("extremo")) ? 20 : d.includes("dificil") ? 16 : 12; // (fácil/médio/normal = Normal)
   const campo = k => { const x = partes.find(s => norm(s).startsWith(k)); return x ? x.replace(/^[^:]*:\s*/, "").trim() : ""; };
-  const alvo = campo("ataque");
+  let alvo = campo("ataque");
+  alvo = alvo && !/^(nenhum|ninguem|-)/.test(norm(alvo)) ? alvo : null;
   const reac = norm(campo("reac"));
   return {
-    ref, dc,
-    alvo: alvo && !/^(nenhum|ninguem|-)/.test(norm(alvo)) ? alvo : null,
+    // ⚔️ Ataque não tem dificuldade da IA: é sempre Normal (quem decide o resultado é o dado e a reação do alvo)
+    ref, dc: alvo ? 12 : dc,
+    alvo,
     dano: parseInt(campo("dano"), 10),
     reacao: reac.startsWith("def") ? "defender" : reac.startsWith("esq") ? "esquivar" : reac.startsWith("contra") ? "contra" : null,
   };
@@ -1729,11 +1886,11 @@ function estaMorto(m, nome) {
 
 // ================= ⚔️ Inimigos genéricos (lobos, bandidos...) =================
 // Eles só existem na aventura atual (m.sessao.inimigos) e ficam no lugar onde apareceram.
-const FORCAS = { // (escala 1 a 100)
-  fraco: { nome: "fraco", atr: 25, hab: 25, con: 20 },
-  medio: { nome: "médio", atr: 40, hab: 45, con: 40 },
-  forte: { nome: "forte", atr: 55, hab: 60, con: 60 },
-  chefe: { nome: "chefe", atr: 70, hab: 75, con: 80 },
+const FORCAS = { // (escala 1 a 20)
+  fraco: { nome: "fraco", atr: 5, hab: 5, con: 4 },
+  medio: { nome: "médio", atr: 8, hab: 9, con: 8 },
+  forte: { nome: "forte", atr: 11, hab: 12, con: 12 },
+  chefe: { nome: "chefe", atr: 14, hab: 15, con: 16 },
 };
 const inimigos = m => (m.sessao.inimigos = m.sessao.inimigos || []);
 // Acha um inimigo pelo nome ("Lobo 2") ou pelo tipo ("lobo" = o primeiro lobo vivo)
@@ -1779,7 +1936,7 @@ function limparInimigos(m) {
 // ================= ⚔️ Mundo de combate (duelos por turnos) =================
 const ehArena = m => !!m && m.modo === "combate";
 // Pontos iguais para todos os lutadores (mais pontos que na jornada: todo mundo já é um lutador pronto)
-const ARENA_CRIACAO = { pontosAtr: 150, atrBase: 20, atrMaxCriacao: 80, pontosHab: 120, habMaxCriacao: 75, vidaBase: 10, conPorVida: 5 };
+const ARENA_CRIACAO = { pontosAtr: 30, atrBase: 4, atrMaxCriacao: MAX_VALOR, pontosHab: 24, habMaxCriacao: MAX_VALOR, vidaBase: 10, conPorVida: 1 };
 
 // Deixa a ficha exatamente no limite de pontos (corta onde passou, completa onde faltou)
 function ajustarPontos(lista, mapa, min, max, total) {
@@ -1807,10 +1964,10 @@ function vivosDuelo(m) {
   const d = m.sessao.duelo;
   return d ? d.ordem.map(o => fichaLutador(m, o.id)).filter(f => f && !f.morto) : [];
 }
-// Iniciativa: d20 + Destreza ÷ 10 (ou o atributo de agilidade que existir)
+// Iniciativa: d20 + Destreza ÷ 2 (ou o atributo de agilidade que existir)
 function iniciativa(m, f) {
   const atr = m.atributos.find(a => /destre|agil|reflex|velocid/.test(norm(a.nome)));
-  return 1 + Math.floor(Math.random() * 20) + (atr ? Math.floor(valAtr(f, atr) / 10) : 0);
+  return 1 + Math.floor(Math.random() * 20) + (atr ? Math.floor(valAtr(f, atr) / 2) : 0);
 }
 
 // Acabou? (só sobrou um de pé)
@@ -1928,10 +2085,10 @@ const NIVEIS = ["FRACASSO EXTREMO", "FRACASSO", "NORMAL", "BOM", "EXTREMO"];
 const NOME_DC = { 8: "Normal", 12: "Normal", 16: "Difícil", 20: "Muito difícil" };
 const DIF_NIVEL = { 8: 2, 12: 2, 16: 3, 20: 4 };
 
-// Faixas do d20 a partir do valor (atributo + habilidade, de 1 a 100). Cada número do d20 vale 5.
-// Valor 50: 💀 até 5 · ❌ 6–9 · ✅ 10+ · 💪 15+ · 🌟 18+. Valor maior → as faixas descem (fica mais fácil).
+// Faixas do d20 a partir do valor (atributo OU habilidade, de 1 a 20). Cada ponto do valor desce as faixas em 1.
+// Valor 10: 💀 até 5 · ❌ 6–9 · ✅ 10+ · 💪 15+ · 🌟 18+. Valor maior → as faixas descem (fica mais fácil).
 function faixasD20(valor) {
-  const normal = clamp(20 - Math.floor(valor / 5), 2, 20);
+  const normal = clamp(20 - Math.floor(valor), 2, 20);
   return { normal, bom: clamp(normal + 5, 2, 20), extremo: clamp(normal + 8, 2, 20), desastre: clamp(normal - 5, 1, 19) };
 }
 
@@ -1952,23 +2109,25 @@ function nivelResultado(d, f, lados = 20) {
 
 // Configurações de combate e níveis do mundo (com valores padrão)
 function cfgCombate(m) {
-  const c = { xpNivel: 100, pontosNivel: 10, atrMax: 100, ...(m.combate || {}) };
+  const c = { xpNivel: 100, pontosNivel: 2, ...(m.combate || {}) };
   // Evita valores que quebram as contas (ex.: campo apagado = 0)
   c.xpNivel = Math.max(10, Number(c.xpNivel) || 100);
-  c.pontosNivel = Math.max(1, Number(c.pontosNivel) || 10);
-  c.atrMax = clamp(Number(c.atrMax) || 100, 20, 200);
+  c.pontosNivel = Math.max(1, Number(c.pontosNivel) || 2);
+  c.atrMax = MAX_VALOR; // ninguém passa de 20
   return c;
 }
 // Regras de criação de personagem (nível 1), editáveis na aba Regras
-// Atributos de 1 a 100: todos começam em "atrBase" e o jogador distribui "pontosAtr"
+// Atributos de 1 a 20: todos começam em "atrBase" e o jogador distribui "pontosAtr" como quiser
 // (habilidades na mesma escala dos atributos: o teste usa uma OU outra, sem somar)
-const CRIACAO_PADRAO = { pontosAtr: 120, atrBase: 20, atrMaxCriacao: 70, pontosHab: 100, habMaxCriacao: 70, vidaBase: 6, conPorVida: 5 };
+// Sem limite por atributo no nível 1: só o máximo absoluto (20)
+const CRIACAO_PADRAO = { pontosAtr: 25, atrBase: 4, atrMaxCriacao: MAX_VALOR, pontosHab: 20, habMaxCriacao: MAX_VALOR, vidaBase: 6, conPorVida: 1 };
 function cfgCriacao(m) {
   const c = { ...CRIACAO_PADRAO, ...(m.criacao || {}) };
   for (const k of Object.keys(c)) c[k] = Math.max(0, Math.round(Number(c[k]) || 0));
-  c.atrBase = clamp(c.atrBase || 20, 1, 90);
-  c.atrMaxCriacao = clamp(Math.max(c.atrBase, c.atrMaxCriacao), 1, 200);
-  c.conPorVida = Math.max(1, c.conPorVida || 5);
+  c.atrBase = clamp(c.atrBase || 4, 1, MAX_VALOR);
+  c.atrMaxCriacao = MAX_VALOR;
+  c.habMaxCriacao = MAX_VALOR;
+  c.conPorVida = Math.max(1, c.conPorVida || 1);
   return c;
 }
 const atrCon = m => m.atributos.find(a => a.id === "constituicao") || m.atributos.find(a => /constitu|vigor/.test(norm(a.nome)));
@@ -1987,7 +2146,7 @@ function maxRas(m, ficha, r) {
 function escalaVida(m) {
   const v = rasVida(m);
   if (!v) return 10;
-  return atrCon(m) ? vidaMax(m, { atributos: { [atrCon(m).id]: 40 } }) : Math.max(1, v.max - v.min);
+  return atrCon(m) ? vidaMax(m, { atributos: { [atrCon(m).id]: 8 } }) : Math.max(1, v.max - v.min);
 }
 // Enche a Vida até o máximo (personagem novo ou começo da aventura)
 function encherVida(m, ficha) {
@@ -2054,7 +2213,7 @@ function refPorNome(m, texto) {
 
 // 🎲 Rola 1d20. Valor = atributo + habilidade; quanto maior o valor, mais baixas ficam as faixas.
 // A dificuldade diz o resultado mínimo que precisa sair (abaixo dele, vira FRACASSO).
-// "ficha" pode ser personagem, NPC ou {} (figurante: pessoa comum, atributo 40)
+// "ficha" pode ser personagem, NPC ou {} (figurante: pessoa comum, atributo 8)
 function rolar(m, ficha, t, quem) {
   const d = 1 + Math.floor(Math.random() * 20);
   quem = quem || ficha.nome || "?";
@@ -2064,14 +2223,14 @@ function rolar(m, ficha, t, quem) {
   if (t.ref.startsWith("h:")) {
     const h = m.habilidades.find(x => x.id === t.ref.slice(2));
     const a = h && m.atributos.find(x => x.id === h.atributoId);
-    const hab = h ? valHab(ficha, h) : 0, meio = Math.floor((a ? valAtr(ficha, a) : 40) / 2);
+    const hab = h ? valHab(ficha, h) : 0, meio = Math.floor((a ? valAtr(ficha, a) : 8) / 2);
     nome = h ? h.nome : "?";
     valor = Math.max(hab, meio);
     if (hab < meio) origem = `sem treino: metade de ${a ? a.nome : "atributo"}`;
   } else {
     const a = m.atributos.find(x => x.id === t.ref.slice(2));
     nome = a ? a.nome : "?";
-    valor = a ? valAtr(ficha, a) : 40;
+    valor = a ? valAtr(ficha, a) : 8;
   }
   const partes = [{ rot: nome, v: valor }];
   const nomeDc = NOME_DC[t.dc] || "Normal";
@@ -2252,7 +2411,7 @@ async function gerarRegras(m, pedido = "") {
   const instr = `Você está ajudando a criar as regras de um RPG de mesa para este mundo:
 ${resumoMundo(m)}
 ${pedido ? `\nPEDIDO DO JOGADOR: ${corta(pedido, 800)}\n` : ""}
-Os testes funcionam assim: usa-se UM valor, um atributo (1 a 100) ou uma habilidade (0 a 100, mesma escala), e rola-se 1d20 (quanto maior, melhor; o valor decide as faixas).
+Os testes funcionam assim: usa-se UM valor, um atributo (1 a 20) ou uma habilidade (0 a 20, mesma escala), e rola-se 1d20 (quanto maior, melhor; o valor decide as faixas).
 Crie regras que combinem com o tema. Responda EXATAMENTE neste formato, um por linha, sem mais nada:
 ATRIBUTO: Nome | descrição curta
 HABILIDADE: Nome | Nome do atributo que ela usa | descrição curta
@@ -2949,15 +3108,15 @@ function formLutador(m, f = rascunhoLutador(), o = {}) {
   return `<div class="card form-lutador">
     <div class="rot"><h3>${o.titulo}</h3>
       <button class="ia" data-a="sugerirLutador" ${pensando ? "disabled" : ""} title="A IA preenche os campos vazios (e distribui os pontos, se você ainda não mexeu neles)">${pensando ? "⏳ a IA está pensando..." : "✨ Completar com IA"}</button></div>
-    <p class="sub">Todos os lutadores têm os mesmos pontos: ${cr.pontosAtr} de atributos (até ${cr.atrMaxCriacao} em cada) e ${cr.pontosHab} de habilidades (até ${cr.habMaxCriacao} em cada). Pontos que sobrarem são colocados sozinhos no que você tiver de mais forte.</p>
+    <p class="sub">Todos os lutadores têm os mesmos pontos: ${cr.pontosAtr} de atributos e ${cr.pontosHab} de habilidades, distribuídos como você quiser (no máximo ${MAX_VALOR} em cada). Pontos que sobrarem são colocados sozinhos no que você tiver de mais forte.</p>
     <div class="campo"><div class="rot"><label>Nome</label></div><input data-cv="nome" value="${esc(f.nome)}" placeholder="Ex.: Akira, a Lâmina Rubra"></div>
     <div class="campo"><div class="rot"><label>Conceito / estilo de luta</label></div><input data-cv="conceito" value="${esc(f.conceito)}" placeholder="Ex.: samurai veloz que luta com duas espadas"></div>
     <div class="campo"><div class="rot"><label>Aparência (vira o retrato)</label></div><textarea data-cv="aparencia" rows="2">${esc(f.aparencia)}</textarea></div>
     <div class="campo"><div class="rot"><label>Personalidade e história</label></div><textarea data-cv="historia" rows="2">${esc(f.historia)}</textarea></div>
     <h4>Atributos · <span class="pts" id="pts-cv-atr">${textoPontos(cr.pontosAtr - gA)}</span></h4>
-    <div class="nums">${m.atributos.map(a => `<label class="num">${esc(a.nome)}<input type="number" data-cv="atributos.${a.id}" value="${valAtr(f, a)}" min="${cr.atrBase}" max="${cr.atrMaxCriacao}" step="5"></label>`).join("")}</div>
+    <div class="stats-grade">${m.atributos.map(a => stat(a.nome, `atributos.${a.id}`, valAtr(f, a), cr.atrBase, cr.atrMaxCriacao, { attr: "data-cv" })).join("")}</div>
     <h4>Habilidades · <span class="pts" id="pts-cv-hab">${textoPontos(cr.pontosHab - gH)}</span></h4>
-    <div class="nums">${m.habilidades.map(h => `<label class="num">${esc(h.nome)}<input type="number" data-cv="habilidades.${h.id}" value="${valHab(f, h)}" min="0" max="${cr.habMaxCriacao}"></label>`).join("")}</div>
+    <div class="stats-grade">${m.habilidades.map(h => stat(h.nome, `habilidades.${h.id}`, valHab(f, h), 0, cr.habMaxCriacao, { attr: "data-cv", sub: siglaAtr(m, h) })).join("")}</div>
     <div class="acoes-principais"><button class="grande" data-a="${o.acao}">⚔️ Salvar lutador</button>
       ${o.cancelar ? `<button class="aba" data-a="${o.cancelar}">Cancelar</button>` : ""}</div>
   </div>`;
@@ -3251,12 +3410,14 @@ const A = {
       let n = 0;
       for (const w of lista) {
         if (!w || typeof w !== "object") continue;
-        const velho = !w.escala100, hsVelho = !w.habSozinha;
+        const velho = !w.escala100, hsVelho = !w.habSozinha, e20Velho = !w.escala20;
         const novo = Object.assign(Dados.novoMundo(), w);
         novo.escala100 = !velho;
         novo.habSozinha = !hsVelho;
+        novo.escala20 = !e20Velho;
         migrarEscala100(novo); // arquivo exportado num sistema antigo: converte
         migrarHabSozinha(novo);
+        migrarEscala20(novo);
         const i = Dados.mundos.findIndex(x => x.id === novo.id);
         if (i >= 0) { if (substituir) { Dados.mundos[i] = novo; n++; } }
         else { Dados.mundos.push(novo); n++; }
@@ -3543,8 +3704,8 @@ ${vazios.map(([, r]) => `${r}: ...`).join("\n")}
     if (!p || !a || !(p.pontos > 0)) return;
     const max = cfgCombate(m).atrMax;
     if (valAtr(p, a) >= max) { alert(`${a.nome} já está no máximo (${max}).`); return; }
-    // Cada clique gasta até 5 pontos (+5 no atributo)
-    const n = Math.min(5, p.pontos, max - valAtr(p, a));
+    // Cada clique gasta 1 ponto (+1 no atributo)
+    const n = Math.min(1, p.pontos, max - valAtr(p, a));
     const maxAntes = vidaMax(m, p);
     p.atributos[a.id] = valAtr(p, a) + n;
     p.pontos -= n;
@@ -3592,7 +3753,7 @@ ${vazios.map(([, r]) => `${r}: ...`).join("\n")}
       if (E.teste !== "nenhum") teste = await decidirTeste(m, p, acao, escolhido);
       let resultado = "nenhum teste foi necessário.", combate = false;
       if (teste) {
-        const r = await rolarMostrar(m, p, teste.ref, teste.dc);
+        const r = await rolarMostrar(m, p, teste.ref, teste.dc, teste.alvo ? `⚔️ ataca ${teste.alvo}` : undefined);
         resultado = r.paraIa;
         if (teste.alvo) {
           const c = await ataqueDoJogador(m, p, r, teste);
@@ -3673,20 +3834,18 @@ Regras:
     const ult = [...m.sessao.mensagens].reverse().find(x => x.tipo === "narrador" && x.texto !== "…");
     if (!ult) return;
     return comIa(null, "desenhando a cena", async () => {
-      // Aparência de quem aparece na cena, para sair parecido com o retrato
-      const f = norm(ult.texto);
-      const presentes = [...m.personagens, ...m.npcs]
-        .filter(x => {
-          if (!x.nome || !x.aparencia) return false;
-          const primeiro = norm(x.nome.split(" ")[0]);
-          return f.includes(norm(x.nome)) || (primeiro.length >= 3 && f.includes(primeiro));
-        })
-        .slice(0, 3)
-        .map(x => `${x.nome}: ${corta(x.aparencia, 200)}`);
-      // A ação do jogador que levou a esta narração
+      const texto = textoSemFalas(ult.texto);
+      // A ação do jogador que levou a esta narração (e os dados rolados nela)
       const ms = m.sessao.mensagens, iUlt = ms.indexOf(ult);
       const acao = ms.slice(0, iUlt).reverse().find(x => x.tipo === "jogador");
-      const prompt = await promptCena(m, textoSemFalas(ult.texto), acao && acao.texto, presentes);
+      const iAcao = acao ? ms.indexOf(acao) : Math.max(0, iUlt - 6);
+      const rolagens = ms.slice(iAcao, iUlt + 1).filter(x => x.tipo === "dado" && x.dado);
+      const quem = (acao && m.personagens.find(p => p.id === acao.autorId)) || m.personagens[m.sessao.ativo];
+      // ⚔️ É luta? Então usa o prompt de batalha
+      const combate = infoCombate(m, quem, rolagens, acao && acao.texto);
+      // 🧍 Quem aparece: a aparência fixa de cada um é colocada pelo jogo (para sair parecido com o retrato)
+      const figuras = await figurasDaCena(m, `${ult.texto}\n${acao ? acao.texto : ""}`, quem, combate);
+      const prompt = await promptCena(m, texto, acao && acao.texto, figuras, combate);
       ult.imagem = await Api.imagem(prompt, { formato: "Landscape", rotulo: "🏞️ Ilustrando a cena" });
       ult.imagemPrompt = prompt;
     });
@@ -4021,7 +4180,10 @@ function migrarEscala100(m) {
     if (f.atributosIniciais) Object.keys(f.atributosIniciais).forEach(k => (f.atributosIniciais[k] = atrNovo(f.atributosIniciais[k])));
     if (f.pontos) f.pontos = f.pontos * 5;
   });
-  m.criacao = ehArena(m) ? { ...ARENA_CRIACAO } : { ...CRIACAO_PADRAO, vidaBase: Number(velha.vidaBase) || CRIACAO_PADRAO.vidaBase };
+  // (regras da época da escala 1 a 100; depois o migrarEscala20 converte para 1 a 20)
+  const CRIACAO_100 = { pontosAtr: 120, atrBase: 20, atrMaxCriacao: 70, pontosHab: 100, habMaxCriacao: 70, vidaBase: 6, conPorVida: 5 };
+  const ARENA_100 = { pontosAtr: 150, atrBase: 20, atrMaxCriacao: 80, pontosHab: 120, habMaxCriacao: 75, vidaBase: 10, conPorVida: 5 };
+  m.criacao = ehArena(m) ? { ...ARENA_100 } : { ...CRIACAO_100, vidaBase: Number(velha.vidaBase) || CRIACAO_100.vidaBase };
   if (m.combate) {
     if (Number(m.combate.pontosNivel) <= 5) m.combate.pontosNivel = 10;
     if (Number(m.combate.atrMax) <= 20) m.combate.atrMax = 100;
@@ -4052,9 +4214,42 @@ function migrarHabSozinha(m) {
   return true;
 }
 
+// 🔄 Escala 1 a 100 → escala 1 a 20 (÷5). Sem limite por atributo na criação; a vida atual é ajustada na mesma proporção.
+function migrarEscala20(m) {
+  if (!m || m.escala20) return false;
+  const vida = rasVida(m), con = atrCon(m);
+  const fichas = [...m.personagens, ...m.npcs, ...((m.sessao && m.sessao.inimigos) || [])].filter(Boolean);
+  const cv = m.criacao || {};
+  const maxVelho = f => (cv.vidaBase != null ? Number(cv.vidaBase) || 0 : (ehArena(m) ? 10 : 6))
+    + Math.floor((Number(f.atributos && f.atributos[con.id]) || 40) / Math.max(1, Number(cv.conPorVida) || 5));
+  const antes = fichas.map(f => ({ f, max: con ? maxVelho(f) : 0 }));
+  const div =(v, min) => clamp(Math.round((Number(v) || 0) / 5), min, MAX_VALOR);
+  fichas.forEach(f => {
+    garantirFicha(f);
+    Object.keys(f.atributos).forEach(k => (f.atributos[k] = div(f.atributos[k], 1)));
+    Object.keys(f.habilidades).forEach(k => (f.habilidades[k] = div(f.habilidades[k], 0)));
+    if (f.atributosIniciais) Object.keys(f.atributosIniciais).forEach(k => (f.atributosIniciais[k] = div(f.atributosIniciais[k], 1)));
+    if (f.pontos) f.pontos = Math.ceil(f.pontos / 5);
+  });
+  const velha = m.criacao || {};
+  const pad = ehArena(m) ? ARENA_CRIACAO : CRIACAO_PADRAO;
+  m.criacao = { ...pad, vidaBase: Number(velha.vidaBase) || pad.vidaBase };
+  if (m.combate) {
+    if (Number(m.combate.pontosNivel) >= 5) m.combate.pontosNivel = Math.max(1, Math.round(m.combate.pontosNivel / 5));
+    delete m.combate.atrMax;
+  }
+  if (vida && con) antes.forEach(({ f, max }) => {
+    if (!max || !f.rastreadores || f.rastreadores[vida.id] == null) return;
+    const novoMax = vidaMax(m, f);
+    f.rastreadores[vida.id] = clamp(Math.round(Number(f.rastreadores[vida.id]) * novoMax / max), vida.min, novoMax);
+  });
+  m.escala20 = true;
+  return true;
+}
+
 // ================= Início =================
 Dados.carregar();
-if (Dados.mundos.map(w => [migrarEscala100(w), migrarHabSozinha(w)].some(Boolean)).some(Boolean)) Dados.salvar();
+if (Dados.mundos.map(w => [migrarEscala100(w), migrarHabSozinha(w), migrarEscala20(w)].some(Boolean)).some(Boolean)) Dados.salvar();
 Api.aoAvisar(texto => {
   if (!E.trabalhando) return;
   const el = $("#status-jogo");
@@ -4062,6 +4257,74 @@ Api.aoAvisar(texto => {
   const b = document.querySelector("button[disabled][data-a]");
   if (b && E.tela !== "jogo" && texto) b.title = texto;
 });
+// ↕️ Barra de arrastar entre o chat e a área de escrever: o que um perde, o outro ganha
+// (o tamanho fica salvo neste navegador; duplo clique volta ao normal)
+function lerLayout() { try { return JSON.parse(localStorage.getItem("rpgMestreIA.layoutJogo")) || {}; } catch { return {}; } }
+app.addEventListener("pointerdown", ev => {
+  const pux = ev.target.closest(".puxador");
+  if (!pux) return;
+  const ctrl = pux.nextElementSibling, log = $("#log");
+  if (!ctrl || !log) return;
+  ev.preventDefault();
+  const y0 = ev.clientY, h0 = ctrl.getBoundingClientRect().height;
+  const l0 = parseFloat(getComputedStyle(log).maxHeight) || log.getBoundingClientRect().height;
+  let lay = {};
+  pux.classList.add("arrastando");
+  pux.setPointerCapture(ev.pointerId);
+  const mover = e => {
+    const dy = e.clientY - y0; // para baixo = área de escrever menor e chat maior
+    const h = clamp(Math.round(h0 - dy), 70, Math.round(window.innerHeight * 0.8));
+    const l = clamp(Math.round(l0 + (h0 - h)), 120, Math.round(window.innerHeight * 0.9));
+    ctrl.classList.add("ajustada");
+    ctrl.style.height = h + "px";
+    log.style.maxHeight = l + "px";
+    lay = { ctrl: h, log: l };
+  };
+  const soltar = () => {
+    pux.classList.remove("arrastando");
+    pux.removeEventListener("pointermove", mover);
+    pux.removeEventListener("pointerup", soltar);
+    pux.removeEventListener("pointercancel", soltar);
+    if (lay.ctrl) localStorage.setItem("rpgMestreIA.layoutJogo", JSON.stringify(lay));
+  };
+  pux.addEventListener("pointermove", mover);
+  pux.addEventListener("pointerup", soltar);
+  pux.addEventListener("pointercancel", soltar);
+});
+app.addEventListener("dblclick", ev => {
+  if (!ev.target.closest(".puxador")) return;
+  localStorage.removeItem("rpgMestreIA.layoutJogo");
+  const ctrl = $(".controles"), log = $("#log");
+  if (ctrl) { ctrl.classList.remove("ajustada"); ctrl.style.height = ""; }
+  if (log) log.style.maxHeight = "";
+});
+
+// 📊 Botões − / + dos cartões de atributo: mudam o número e avisam como se tivesse digitado
+app.addEventListener("click", ev => {
+  const b = ev.target.closest(".passo");
+  if (!b) return;
+  const inp = b.parentElement.querySelector("input");
+  if (!inp) return;
+  const min = Number(inp.min), max = Number(inp.max);
+  const antes = Number(inp.value) || 0;
+  const novo = clamp(antes + Number(b.dataset.passo), min, max);
+  if (novo !== antes) { inp.value = novo; inp.dispatchEvent(new Event("input", { bubbles: true })); }
+  // não mudou (chegou no limite ou acabaram os pontos): o cartão dá uma tremidinha
+  if ((Number(inp.value) || 0) === antes) {
+    const card = b.closest(".stat");
+    card.classList.remove("travou"); void card.offsetWidth; card.classList.add("travou");
+  }
+});
+// (depois que o jogo corrige o valor, a barrinha e a cor acompanham)
+app.addEventListener("input", ev => {
+  const card = ev.target.closest && ev.target.closest(".stat");
+  if (!card) return;
+  const v = Number(ev.target.value) || 0;
+  card.style.setProperty("--v", clamp(v / MAX_VALOR, 0, 1));
+  card.classList.remove("s-top", "s-bom", "s-comum", "s-fraco");
+  card.classList.add(nivelStat(v));
+});
+
 // ⚙️ Menu da engrenagem: fecha ao clicar fora dele ou ao abrir uma das janelas
 document.addEventListener("click", ev => {
   const menu = $("#menuConfig");

@@ -17,9 +17,9 @@ const Dados = {
     // escala100: mundos antigos (atributos de 1 a 10) são convertidos para 1 a 100 pelo app.js
     // habSozinha: habilidades valem sozinhas no teste (antes eram somadas ao atributo) — mundos antigos são ajustados pelo app.js
     this.mundos = this.mundos.map(m => {
-      const e100 = !!m.escala100, hs = !!m.habSozinha;
+      const e100 = !!m.escala100, hs = !!m.habSozinha, e20 = !!m.escala20;
       const w = Object.assign(this.novoMundo(), m);
-      w.escala100 = e100; w.habSozinha = hs;
+      w.escala100 = e100; w.habSozinha = hs; w.escala20 = e20;
       return w;
     });
     // Mundos antigos ganham o atributo Constituição (ele aumenta a Vida)
@@ -69,6 +69,7 @@ const Dados = {
       capa: "", capaPrompt: "", // 🏰 imagem de capa do mundo
       escala100: true, // atributos de 1 a 100
       habSozinha: true, // o teste usa a habilidade OU o atributo (sem somar)
+      escala20: true, // atributos e habilidades de 1 a 20
       lore: [],
       npcs: [],
       locais: [],
@@ -91,7 +92,7 @@ const Dados = {
       localInicial: "", localId: "", // 📍 rastreador de local
     };
     // Tudo começa no mínimo: o jogador distribui os pontos de criação
-    const base = (m.criacao && m.criacao.atrBase) || 20; // atributos de 1 a 100: todos começam na base
+    const base = (m.criacao && m.criacao.atrBase) || 4; // atributos de 1 a 20: todos começam na base
     m.atributos.forEach(a => (p.atributos[a.id] = base));
     m.habilidades.forEach(h => (p.habilidades[h.id] = 0));
     m.rastreadores.forEach(r => (p.rastreadores[r.id] = r.inicial));
@@ -107,7 +108,7 @@ const Dados = {
         // NPCs também têm ficha (começa oculta para os jogadores)
         const n = { id, nome: "", papel: "", aparencia: "", personalidade: "", notas: "", retrato: "",
           atributos: {}, habilidades: {}, rastreadores: {}, revelado: false };
-        m.atributos.forEach(a => (n.atributos[a.id] = 40)); // pessoa comum (escala 1 a 100)
+        m.atributos.forEach(a => (n.atributos[a.id] = 8)); // pessoa comum (escala 1 a 20)
         m.habilidades.forEach(h => (n.habilidades[h.id] = 0));
         m.rastreadores.forEach(r => (n.rastreadores[r.id] = r.inicial));
         return n;
