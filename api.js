@@ -46,7 +46,26 @@ const Api = (() => {
     });
   }
 
-  function conectar(aoMudarStatus) {
+  // A biblioteca de conexão (mqtt) vem de fora. Se o endereço do index.html falhar, tenta os reservas.
+  const MQTT_RESERVAS = [
+    "https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js",
+    "https://cdnjs.cloudflare.com/ajax/libs/mqtt/5.10.1/mqtt.min.js",
+    "https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js",
+  ];
+  const carregarScript = url => new Promise(ok => {
+    const s = document.createElement("script");
+    const fim = () => { clearTimeout(t); ok(); };
+    const t = setTimeout(fim, 10000);
+    s.src = url; s.onload = fim; s.onerror = fim;
+    document.head.append(s);
+  });
+
+  async function conectar(aoMudarStatus) {
+    for (let i = 0; typeof mqtt === "undefined"; i++) {
+      if (i) aoMudarStatus("semBiblioteca");
+      if (i && i % MQTT_RESERVAS.length === 0) await new Promise(r => setTimeout(r, 10000)); // todos falharam: respira e tenta de novo
+      await carregarScript(MQTT_RESERVAS[i % MQTT_RESERVAS.length]);
+    }
     cliente = mqtt.connect(BROKER, { reconnectPeriod: 2000, connectTimeout: 10000 }); // (travou? desiste em 10 s e tenta de novo)
     cliente.on("connect", () => {
       cliente.subscribe(RES, err => {

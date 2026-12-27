@@ -4356,9 +4356,10 @@ Sala.aoImg(ev => { if (E.convidado && window.ProgressoImg && ev) window.Progress
 // Fechou a aba com a sala aberta: avisa os convidados
 window.addEventListener("beforeunload", () => { if (E.sala) Sala.sair(); });
 
+// Desenha a tela ANTES de conectar: os mundos aparecem mesmo se o canal da IA estiver fora do ar
+render();
 Api.conectar((status, detalhe) => {
   const el = $("#conexao");
-  el.textContent = { conectado: "🟢 conectado", desconectado: "🔴 desconectado", reconectando: "🟡 reconectando...", erro: "🔴 erro" }[status] + (detalhe ? ": " + detalhe : "");
+  el.textContent = { conectado: "🟢 conectado", desconectado: "🔴 desconectado", reconectando: "🟡 reconectando...", semBiblioteca: "🟡 conectando (demorando)...", erro: "🔴 erro" }[status] + (detalhe ? ": " + detalhe : "");
   el.className = "pilula " + (status === "conectado" ? "ok" : "erro");
-});
-render();
+}).catch(e => { $("#conexao").textContent = "🔴 erro: " + e.message; });

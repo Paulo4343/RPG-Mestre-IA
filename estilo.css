@@ -439,3 +439,63 @@ label.check.lutador-check input { width: auto; }
   .retrato { width: 100%; }
   .retrato img, .sem-retrato { width: 100%; height: auto; aspect-ratio: 2 / 3; }
 }
+
+/* ================= 📊 Cartões de atributos e habilidades ================= */
+.stats-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; margin: 6px 0 12px; }
+.stat {
+  --cor: #8d86b8;
+  position: relative; display: flex; flex-direction: column; gap: 6px;
+  padding: 9px 10px 10px; border-radius: 12px;
+  background: linear-gradient(160deg, rgba(46, 40, 86, .55), rgba(16, 13, 32, .75));
+  border: 1px solid var(--line, #2e2856);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04);
+  transition: border-color .2s, box-shadow .2s, transform .15s;
+}
+.stat:hover { border-color: color-mix(in srgb, var(--cor) 60%, transparent); }
+.stat:focus-within { border-color: var(--cor); box-shadow: 0 0 0 2px color-mix(in srgb, var(--cor) 30%, transparent); }
+.stat.s-fraco { --cor: #8d86b8; }
+.stat.s-comum { --cor: #6fb7ff; }
+.stat.s-bom   { --cor: #5fd3a0; }
+.stat.s-top   { --cor: #f3c76e; }
+.stat-nome { font-size: .8rem; font-weight: 700; letter-spacing: .02em; color: var(--muted, #9b93c4);
+  display: flex; justify-content: space-between; align-items: baseline; gap: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat-nome small { font-size: .68rem; font-weight: 600; opacity: .7; text-transform: uppercase; }
+.stat-ctrl { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.stat-ctrl input[type=number] {
+  width: 100%; min-width: 0; flex: 1; text-align: center; padding: 0; margin: 0;
+  background: transparent; border: none; box-shadow: none; outline: none;
+  font-family: var(--fonte-titulo, inherit); font-size: 1.55rem; line-height: 1.2; color: var(--cor);
+  -moz-appearance: textfield; appearance: textfield;
+}
+.stat-ctrl input::-webkit-outer-spin-button, .stat-ctrl input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.stat-val { flex: 1; text-align: center; font-family: var(--fonte-titulo, inherit); font-size: 1.55rem; line-height: 1.2; color: var(--cor); font-weight: 400; }
+.stat .passo {
+  flex: none; width: 28px; height: 28px; min-height: 0; padding: 0; border-radius: 50%;
+  display: grid; place-items: center; font-size: 1.05rem; font-weight: 800; line-height: 1;
+  background: rgba(255, 255, 255, .05); color: var(--fg, #efe9ff); border: 1px solid var(--line, #2e2856);
+  cursor: pointer; transition: background .15s, transform .1s, border-color .15s; box-shadow: none; filter: none;
+}
+.stat .passo:hover { background: color-mix(in srgb, var(--cor) 25%, transparent); border-color: var(--cor); }
+.stat .passo:active { transform: scale(.88); box-shadow: none; }
+.stat-barra { height: 5px; border-radius: 99px; background: rgba(255, 255, 255, .07); overflow: hidden; }
+.stat-barra i { display: block; height: 100%; width: calc(var(--v, 0) * 100%); border-radius: inherit;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--cor) 55%, transparent), var(--cor));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--cor) 60%, transparent); transition: width .25s ease, background .25s; }
+.stat.fixo { padding-top: 8px; }
+.stat.travou { animation: stat-treme .3s; }
+@keyframes stat-treme { 20%, 60% { transform: translateX(-3px); } 40%, 80% { transform: translateX(3px); } }
+@media (max-width: 760px) {
+  .stats-grade { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .stat .passo { width: 34px; height: 34px; }
+}
+/* ================= ↕️ Barra de arrastar (chat ⇅ área de escrever) ================= */
+.puxador { height: 16px; margin: 2px 0; display: grid; place-items: center; cursor: ns-resize; touch-action: none; user-select: none; }
+.puxador span { width: 64px; height: 5px; border-radius: 99px; background: var(--line, #2e2856); transition: background .15s, width .15s; }
+.puxador:hover span, .puxador.arrastando span { background: var(--sakura, #ff6b9a); width: 96px; box-shadow: 0 0 10px rgba(255, 107, 154, .5); }
+.puxador.arrastando ~ .controles, body:has(.puxador.arrastando) { user-select: none; }
+/* Tamanho escolhido: o campo de escrever encolhe primeiro, depois a caixa do local rola, e por fim o painel todo rola */
+.controles.ajustada { display: flex; flex-direction: column; overflow: auto; min-height: 70px; box-sizing: border-box; }
+.controles.ajustada > * { flex: none; }
+.controles.ajustada > .arredores { flex: 0 1 auto; min-height: 34px; overflow: auto; }
+.controles.ajustada > #acao { flex: 1 1 70px; min-height: 38px; resize: none; }
+.controles.ajustada > .quem-age { flex-wrap: nowrap; overflow-x: auto; }
