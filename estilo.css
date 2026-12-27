@@ -84,6 +84,11 @@ label.num input { margin-top: 2px; }
 .npc .dados { flex: 1; min-width: 240px; }
 .retrato { width: 180px; display: flex; flex-direction: column; gap: 4px; }
 .retrato img, .sem-retrato { width: 180px; height: 270px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); }
+.foto-lutador { display: flex; gap: 12px; align-items: flex-start; margin: 8px 0; }
+.foto-lutador img, .sem-foto-form { width: 84px; height: 112px; flex: none; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); }
+.sem-foto-form { display: grid; place-items: center; font-size: 1.6rem; opacity: .6; border-style: dashed; }
+.foto-botoes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.foto-botoes button { margin: 0; }
 .sem-retrato { display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: .85rem; }
 
 .jogo { display: grid; grid-template-columns: 270px 1fr; gap: 14px; align-items: start; }

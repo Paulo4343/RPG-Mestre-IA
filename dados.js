@@ -32,8 +32,12 @@ const Dados = {
   salvar() {
     try {
       localStorage.setItem(this.CHAVE, JSON.stringify(this.mundos));
+      return true;
     } catch (e) {
-      alert("Não consegui salvar no navegador: " + e.message);
+      alert(/quota/i.test(e.name + e.message)
+        ? "A memória do jogo neste navegador está cheia, então isto não foi salvo.\n\nApague algumas fotos ou imagens (🗑️) ou um mundo que não usa mais. Antes, faça uma cópia em 📤 Exportar."
+        : "Não consegui salvar no navegador: " + e.message);
+      return false;
     }
   },
 

@@ -219,8 +219,10 @@ const Api = (() => {
         signal: ctrl.signal,
         headers: { "Content-Type": "application/json", "x-goog-api-key": cfg.chave.trim() },
         body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: instruction }] }],
-          generationConfig: { temperature: 0.9 },
+          contents: [{ role: "user", parts: [
+            ...(opcoes.imagem ? [{ inline_data: { mime_type: "image/jpeg", data: opcoes.imagem.split(",")[1] } }] : []),
+            { text: instruction }] }],
+          generationConfig: { temperature: opcoes.imagem ? 0.4 : 0.9 },
           // RPG tem luta e vilões: só bloqueia o que for muito pesado
           safetySettings: categorias.map(c => ({ category: "HARM_CATEGORY_" + c, threshold: "BLOCK_ONLY_HIGH" })),
         }),
@@ -281,6 +283,18 @@ const Api = (() => {
       }
     }
     return textoPerchance(instruction, opcoes);
+  }
+
+  // 👁️ A IA olha uma foto (data URL JPEG) e responde em texto. Só o Gemini enxerga imagens.
+  const podeVerFoto = () => !!(lerGemini().chave || "").trim();
+  async function verFoto(foto, instruction) {
+    try { return await textoGemini(instruction, { imagem: foto }, lerGemini()); }
+    catch (e) {
+      if (e.cancelado) throw e;
+      if (e.status === 429) throw new Error("a cota grátis do Gemini acabou por agora. Espere um pouco e tente de novo.");
+      if (e.status === 400 || e.status === 403 || e.status === 404) throw new Error(e.message + " — confira a chave e o modelo em ⚙️ IA de texto.");
+      throw e;
+    }
   }
 
   const testarGemini = cfg => textoGemini("Responda só com a palavra: funcionando", {}, cfg);
@@ -448,13 +462,25 @@ const Api = (() => {
   async function guardarImagem(src) {
     const blob = src.startsWith("http") ? await (await buscar(src, {}, 60000)).blob()
       : await (await fetch("data:image/webp;base64," + src)).blob();
+    return reduzirImagem(blob, 704);
+  }
+  // Diminui uma imagem (arquivo/blob) para caber no jogo. Refazer a imagem também apaga dados escondidos (ex.: GPS da foto).
+  async function reduzirImagem(blob, lado, maxLetras = Infinity) {
     const bmp = await createImageBitmap(blob);
-    const LADO = 704, k = Math.min(1, LADO / Math.max(bmp.width, bmp.height));
-    const cv = document.createElement("canvas");
-    cv.width = Math.round(bmp.width * k);
-    cv.height = Math.round(bmp.height * k);
-    cv.getContext("2d").drawImage(bmp, 0, 0, cv.width, cv.height);
-    return cv.toDataURL("image/jpeg", 0.8);
+    let url = "";
+    for (let i = 0; i < 5; i++) {
+      const k = Math.min(1, (lado * Math.pow(0.8, i)) / Math.max(bmp.width, bmp.height));
+      const cv = document.createElement("canvas");
+      cv.width = Math.max(1, Math.round(bmp.width * k));
+      cv.height = Math.max(1, Math.round(bmp.height * k));
+      const g = cv.getContext("2d");
+      g.fillStyle = "#18142e"; // fundo para PNG transparente
+      g.fillRect(0, 0, cv.width, cv.height);
+      g.drawImage(bmp, 0, 0, cv.width, cv.height);
+      url = cv.toDataURL("image/jpeg", 0.8);
+      if (url.length <= maxLetras) break;
+    }
+    return url;
   }
   function cancelarHorde() {
     for (const id of hordeAtivos) {
@@ -516,5 +542,5 @@ const Api = (() => {
     }, 20000));
   }
 
-  return { conectar, texto, imagem, aoImagem, lerImgCfg, salvarImgCfg, PROVEDORES_IMG, ping, aoAvisar, cancelarTudo, lerGemini, salvarGemini, usandoGemini, testarGemini, MODELO_PADRAO };
+  return { conectar, texto, podeVerFoto, verFoto, reduzirImagem, imagem, aoImagem, lerImgCfg, salvarImgCfg, PROVEDORES_IMG, ping, aoAvisar, cancelarTudo, lerGemini, salvarGemini, usandoGemini, testarGemini, MODELO_PADRAO };
 })();

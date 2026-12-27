@@ -6,7 +6,7 @@ const Sala = (() => {
   const BROKER = "wss://broker.emqx.io:8084/mqtt";
   const BASE = "rpgmestreia/v1/sala/";
   let cli = null, codigo = null, papel = null, jogadorId = null;
-  let fnEstado = () => {}, fnAcao = () => {}, fnAviso = () => {}, fnStatus = () => {}, fnImg = () => {};
+  let fnEstado = () => {}, fnAcao = () => {}, fnAviso = () => {}, fnStatus = () => {}, fnImg = () => {}, fnFoto = () => {};
   const topico = (k, extra) => BASE + codigo + "/" + k + (extra ? "/" + extra : "");
 
   // Código fácil de ditar: 4 letras + 4 números (sem letras que confundem, como I e O)
@@ -24,9 +24,10 @@ const Sala = (() => {
     if (cli) { try { cli.end(true); } catch {} }
     cli = mqtt.connect(BROKER, { reconnectPeriod: 3000, clientId: "rpgsala_" + Math.random().toString(36).slice(2, 10) });
     cli.on("connect", () => {
+      if (!cli) return; // a sala foi fechada antes de terminar de conectar
       // (re)assina sempre que conecta: a conexão pode cair e voltar
       if (papel === "anfitriao") cli.subscribe(topico("acoes"));
-      else { cli.subscribe(topico("estado")); cli.subscribe(topico("aviso", jogadorId)); cli.subscribe(topico("img")); }
+      else { cli.subscribe(topico("estado")); cli.subscribe(topico("aviso", jogadorId)); cli.subscribe(topico("img")); cli.subscribe(topico("foto", "+")); }
       fnStatus("conectado");
     });
     cli.on("offline", () => fnStatus("desconectado"));
@@ -40,6 +41,7 @@ const Sala = (() => {
       else if (top.endsWith("/estado")) fnEstado(d);
       else if (top.includes("/aviso/")) fnAviso(d);
       else if (top.endsWith("/img")) fnImg(d);
+      else if (top.includes("/foto/")) fnFoto(top.split("/").pop(), d);
     });
   }
 
@@ -79,7 +81,12 @@ const Sala = (() => {
   // Etapas das imagens sendo geradas (para a barra de progresso dos convidados)
   const publicarImg = ev => { if (papel === "anfitriao") publicar(topico("img"), ev, { qos: 0 }); };
 
+  // Fotos enviadas do computador: vão separadas do estado, para a partida não ficar pesada.
+  // NÃO ficam guardadas no canal (sem retain): quem entra depois pede ao anfitrião as que faltam.
+  const publicarFoto = (ref, url) => { if (papel === "anfitriao") publicar(topico("foto", ref), { url }, { qos: 1 }); };
+
   return {
+    publicarFoto, aoFoto: f => (fnFoto = f),
     criar, entrar, sair, publicarEstado, enviarAcao, avisar, responder, publicarImg, gerarCodigo, limparCodigo,
     aoEstado: f => (fnEstado = f), aoAcao: f => (fnAcao = f), aoAviso: f => (fnAviso = f), aoStatus: f => (fnStatus = f), aoImg: f => (fnImg = f),
     codigo: () => codigo, papel: () => papel,

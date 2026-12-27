@@ -140,8 +140,45 @@ function retratoHtml(obj, lista, i) {
   return `<div class="retrato">${obj.retrato
       ? `<div class="img-wrap"><img src="${esc(obj.retrato)}" alt="Retrato">${botaoEditarImg(`data-lista="${lista}" data-i="${i}"`)}</div>`
       : `<div class="sem-retrato">sem retrato</div>`}
-    <button data-a="retrato" data-lista="${lista}" data-i="${i}">🎨 Gerar retrato</button></div>`;
+    <button data-a="retrato" data-lista="${lista}" data-i="${i}">🎨 Gerar retrato</button>
+    <button class="aba" data-a="enviarFoto" data-lista="${lista}" data-i="${i}" title="Usar uma foto ou desenho do seu computador ou celular">📷 Enviar foto</button>
+    ${ehFoto(obj.retrato) ? `<button class="ia" data-a="descreverFoto" data-lista="${lista}" data-i="${i}" title="A IA olha a imagem e escreve o campo Aparência">👁️ Descrever com IA</button>` : ""}</div>`;
 }
+
+// ================= 📷 Fotos enviadas pela pessoa =================
+const ehFoto = u => /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(String(u || ""));
+const FOTO_LETRAS_SALA = 110000; // tamanho máximo de uma foto que passa pela sala online
+const blobDe = async url => (await fetch(url)).blob();
+// Abre a janela de escolher arquivo e devolve a foto já diminuída
+function escolherFoto(lado, maxLetras, usar) {
+  const inp = document.createElement("input");
+  inp.type = "file";
+  inp.accept = "image/*";
+  inp.style.display = "none";
+  inp.onchange = async () => {
+    const f = inp.files && inp.files[0];
+    inp.remove();
+    if (!f) return;
+    let url = "";
+    try { url = await Api.reduzirImagem(f, lado, maxLetras); } catch {}
+    if (!ehFoto(url)) { alert("Não consegui abrir esse arquivo. Use uma imagem JPG, PNG ou WEBP."); return; }
+    usar(url);
+  };
+  document.body.append(inp);
+  inp.click();
+}
+// 👁️ O Gemini olha a foto e escreve a aparência
+async function aparenciaDaFoto(m, foto) {
+  const t = await Api.verFoto(foto, `Esta imagem é o retrato de um personagem de RPG. Descreva a APARÊNCIA dele em português do Brasil, em 2 a 3 frases bem visuais.
+- Diga só o que dá para ver: gênero e idade aproximada (ou tipo de criatura), tom de pele, cabelo (cor e corte), olhos, corpo, marcas (cicatriz, tatuagem, barba, óculos, chifres...), roupa com cores e materiais, acessórios e armas.
+- Não tente dizer quem é a pessoa. Não fale do fundo, da pose, da luz, nem que é uma foto ou desenho. Não invente personalidade nem história.
+- Se não houver nenhuma pessoa ou criatura na imagem, responda só: NADA
+Responda SOMENTE com a descrição, sem título e sem aspas.`);
+  const limpo = t.replace(/^\s*(aparência|descrição)\s*:\s*/i, "").replace(/^["'*]+|["'*]+$/g, "").trim();
+  if (/^nada\.?$/i.test(limpo)) throw new Error("não encontrei nenhum personagem nessa imagem.");
+  return corta(limpo, 600);
+}
+const SEM_GEMINI = "Para a IA enxergar a foto, é preciso ter a chave grátis do Gemini.\n\nClique em ⚙️ (no topo) → no botão ao lado de \"Texto:\", cole a chave e salve.";
 const lixeira = (lista, i) => `<button class="perigo" data-a="remover" data-lista="${lista}" data-i="${i}" title="Remover">🗑️</button>`;
 
 // ================= Telas =================
@@ -1551,9 +1588,10 @@ DETALHES: 1 a 2 frases: quem costuma estar lá, perigos e segredos`;
 
 // Gera o retrato do NPC novo "por trás", sem travar o jogo
 function retratoAuto(m, n) {
-  if (!n.aparencia) return;
+  if (!n.aparencia || n.fotoEnviada) return; // foto enviada pela pessoa nunca é trocada sozinha
   promptRetrato(m, n)
     .then(p => Api.imagem(p, { formato: "Portrait", rotulo: `🖼️ Retrato: ${n.nome}` }).then(url => {
+      if (n.fotoEnviada) return; // a pessoa enviou uma foto enquanto a IA desenhava
       n.retrato = url;
       n.retratoPrompt = p;
       Dados.salvar();
@@ -2733,7 +2771,8 @@ async function comIa(btn, rotulo, fn) {
 // ================= 🌐 Multiplayer (salas do modo duelo) =================
 // O anfitrião roda tudo; os convidados veem a partida e mandam as ações dos lutadores deles.
 const ACOES_CONVIDADO = ["agir", "reagir", "sairSala", "pronto", "sugerirLutador",
-  "novoLutador", "editarLutador", "cancelarLutador", "salvarLutador", "escolherLutador", "apagarLutador"];
+  "novoLutador", "editarLutador", "cancelarLutador", "salvarLutador", "escolherLutador", "apagarLutador",
+  "fotoLutador", "tirarFotoLutador", "descreverLutador"];
 // Um "crachá" por ABA do navegador (assim dá para testar com duas janelas no mesmo computador;
 // recarregar a mesma aba mantém o crachá e o lutador continua sendo seu)
 const ID_JOGADOR = (() => {
@@ -2776,7 +2815,9 @@ const nomeDono = (pc, m) => {
 function fotoSala() {
   const m = Dados.mundos.find(x => x.id === E.sala.mundoId);
   if (!m) return null;
-  const leve = { ...m, lore: [], itens: [], historia: "", pedidoIa: "", sessao: { ...m.sessao, mensagens: m.sessao.mensagens.slice(-80) } };
+  // As fotos guardadas no jogo vão por um caminho separado (publicarFotos); aqui vai só "foto:id"
+  const semFoto = x => (ehFoto(x.retrato) ? { ...x, retrato: "foto:" + refFoto(x) } : x);
+  const leve = { ...m, personagens: m.personagens.map(semFoto), npcs: m.npcs.map(semFoto), lore: [], itens: [], historia: "", pedidoIa: "", sessao: { ...m.sessao, mensagens: m.sessao.mensagens.slice(-80) } };
   const foto = { v: 1, codigo: E.sala.codigo, t: Date.now(), trabalhando: E.trabalhando || "", jogadores: Object.values(E.sala.jogadores), mundo: leve };
   // Tira as "fotos" de desfazer (antes) e imagens guardadas dentro do jogo (data:...), que deixariam a mensagem enorme
   return JSON.stringify(foto, (k, v) => (k === "antes" ? undefined : typeof v === "string" && v.startsWith("data:") && v.length > 3000 ? "" : v));
@@ -2785,7 +2826,46 @@ let tPublicar = null;
 function publicarSala() {
   if (!E.sala) return;
   clearTimeout(tPublicar);
-  tPublicar = setTimeout(() => { const f = fotoSala(); if (f) Sala.publicarEstado(f); }, 250);
+  tPublicar = setTimeout(() => { if (!E.sala) return; const f = fotoSala(); if (f) Sala.publicarEstado(f); publicarFotos(); }, 250);
+}
+// O nome da foto muda quando a foto muda (assim o convidado sabe que precisa da nova)
+const refFoto = x => x.id + "~" + x.retrato.length;
+// 📷 Manda cada foto uma vez só, em tamanho pequeno (e de novo quando um convidado pede)
+async function publicarFotos(pedidas = []) {
+  const sala = E.sala, m = sala && Dados.mundos.find(x => x.id === sala.mundoId);
+  if (!m) return;
+  const fotos = (sala.fotos = sala.fotos || {});
+  const com = [...m.personagens, ...m.npcs].filter(x => ehFoto(x.retrato));
+  Object.keys(fotos).filter(r => !com.some(x => refFoto(x) === r)).forEach(r => delete fotos[r]);
+  for (const x of com) {
+    const url = x.retrato, r = refFoto(x), f = fotos[r];
+    if (f && (!pedidas.includes(r) || Date.now() - f.quando < 3000)) continue; // já foi
+    const nova = (fotos[r] = { quando: Date.now(), mini: f && f.mini });
+    try {
+      nova.mini = nova.mini || (url.length <= FOTO_LETRAS_SALA ? url : await Api.reduzirImagem(await blobDe(url), 480, FOTO_LETRAS_SALA));
+      if (E.sala !== sala) return; // fechou a sala no meio
+      Sala.publicarFoto(r, nova.mini);
+    } catch { delete fotos[r]; }
+  }
+}
+// Convidado: troca "foto:id" pela foto que chegou
+function porFotos(c) {
+  if (!c || !c.mundo) return;
+  [...c.mundo.personagens, ...c.mundo.npcs].forEach(x => {
+    if (String(x.retrato || "").startsWith("foto:")) x.fotoRef = x.retrato.slice(5);
+    if (x.fotoRef) x.retrato = (c.fotos && c.fotos[x.fotoRef]) || "";
+  });
+  // Falta alguma? Espera um pouquinho (pode estar chegando) e pede ao anfitrião
+  if (c.tFotos) return;
+  c.tFotos = setTimeout(() => {
+    c.tFotos = null;
+    if (E.convidado !== c || !c.mundo) return;
+    const faltam = [...c.mundo.personagens, ...c.mundo.npcs].map(x => x.fotoRef).filter(r => r && !(c.fotos && c.fotos[r]));
+    if (!faltam.length || (c.pediuFotos || 0) >= 20) return;
+    c.pediuFotos = (c.pediuFotos || 0) + 1;
+    Sala.enviarAcao({ tipo: "fotos", jogadorId: c.jogadorId, nome: c.nome, refs: faltam });
+    porFotos(c); // confere de novo daqui a pouco
+  }, c.pediuFotos ? 4000 : 800);
 }
 // De vez em quando manda de novo (para quem entra saber que o anfitrião continua aqui)
 setInterval(() => { if (E.sala) publicarSala(); }, 30000);
@@ -2824,6 +2904,7 @@ function processarAcaoRemota(d) {
     Object.assign(p, { nome, conceito: corta(String(f.conceito || ""), 200), aparencia: corta(String(f.aparencia || ""), 600), historia: corta(String(f.historia || ""), 1200) });
     m.atributos.forEach(a => (p.atributos[a.id] = Number(f.atributos && f.atributos[a.id]) || 1));
     m.habilidades.forEach(h => (p.habilidades[h.id] = Number(f.habilidades && f.habilidades[h.id]) || 0));
+    if (f.fotoMudou) aplicarFoto(p, f.foto && f.foto.length <= FOTO_LETRAS_SALA ? f.foto : "");
     equilibrarFicha(m, p); // mesmos pontos de todo mundo, nem mais nem menos
     p.morto = false;
     if (eraNovo) esc_[d.jogadorId] = p.id; // quem cria já fica com ele selecionado
@@ -2870,6 +2951,21 @@ function processarAcaoRemota(d) {
       .then(sug => Sala.responder(d.jogadorId, { ficha: sug }))
       .catch(e => Sala.responder(d.jogadorId, { erroIa: e.cancelado ? "O pedido para a IA foi cancelado." : "A IA não conseguiu agora: " + e.message }))
       .finally(() => { if (E.sala) delete E.sala.pedindoIa[d.jogadorId]; });
+    return;
+  }
+  if (d.tipo === "fotos") { if (Array.isArray(d.refs)) publicarFotos(d.refs); return; }
+  if (d.tipo === "descrever") {
+    // 👁️ O convidado não tem Gemini: a IA do anfitrião olha a foto para ele
+    const erro = texto => Sala.responder(d.jogadorId, { erroFoto: texto });
+    if (!ehFoto(d.foto) || d.foto.length > FOTO_LETRAS_SALA) return erro("Não consegui ler essa foto.");
+    if (!Api.podeVerFoto()) return erro("Nem você nem o anfitrião têm a chave do Gemini, que é a IA que enxerga fotos. Escreva a aparência à mão.");
+    E.sala.vendoFoto = E.sala.vendoFoto || {};
+    if (E.sala.vendoFoto[d.jogadorId]) return;
+    E.sala.vendoFoto[d.jogadorId] = true;
+    aparenciaDaFoto(m, d.foto)
+      .then(aparencia => Sala.responder(d.jogadorId, { aparencia }))
+      .catch(e => erro("A IA não conseguiu descrever: " + e.message))
+      .finally(() => { if (E.sala) delete E.sala.vendoFoto[d.jogadorId]; });
     return;
   }
   if (d.tipo === "pronto") {
@@ -2923,6 +3019,7 @@ function aoEstadoConvidado(d) {
   if (d.fechada) { c.fechada = true; c.mundo = null; render(); return; }
   if (!d.mundo) return;
   Object.assign(c, { mundo: d.mundo, jogadores: d.jogadores || [], trabalhandoHost: d.trabalhando || "", t: d.t || Date.now(), fechada: false });
+  porFotos(c);
   if (c.animando) { c.pendente = true; return; } // espera o dado terminar de girar
   // Janela escondida (atrás de outra janela ou em outra aba): o navegador pausa as animações.
   // Guarda a novidade e mostra tudo (com animação) quando a janela aparecer de novo.
@@ -2977,12 +3074,20 @@ function mostrarConvidado() {
 // Rascunho da ficha que está sendo montada nesta tela (convidado ou anfitrião)
 const rascunhoLutador = () => (E.convidado ? E.convidado.rascunhoFicha : E.rascunhoHost);
 function lutadorEmBranco(m, nome = "") {
-  const f = { nome, conceito: "", aparencia: "", historia: "", atributos: {}, habilidades: {} };
+  const f = { nome, conceito: "", aparencia: "", historia: "", foto: "", atributos: {}, habilidades: {} };
   m.atributos.forEach(a => (f.atributos[a.id] = cfgCriacao(m).atrBase));
   m.habilidades.forEach(h => (f.habilidades[h.id] = 0));
   return f;
 }
-const fichaParaRascunho = p => ({ nome: p.nome, conceito: p.conceito, aparencia: p.aparencia, historia: p.historia, atributos: { ...p.atributos }, habilidades: { ...p.habilidades } });
+const fichaParaRascunho = p => ({ nome: p.nome, conceito: p.conceito, aparencia: p.aparencia, historia: p.historia, foto: p.fotoEnviada ? p.retrato : "", atributos: { ...p.atributos }, habilidades: { ...p.habilidades } });
+// Coloca (ou tira, se vazia) a foto enviada pela pessoa numa ficha
+function aplicarFoto(p, foto) {
+  if (ehFoto(foto)) { p.retrato = foto; p.fotoEnviada = true; }
+  else if (p.fotoEnviada) { p.retrato = ""; delete p.fotoEnviada; }
+  else return;
+  delete p.retratoPrompt; // o prompt era da imagem antiga
+  delete p.visual;
+}
 
 // ✨ A IA completa a ficha de um lutador (só os campos vazios; e os pontos, se ninguém mexeu neles ainda)
 async function sugerirFichaLutador(m, f) {
@@ -3111,6 +3216,12 @@ function formLutador(m, f = rascunhoLutador(), o = {}) {
     <p class="sub">Todos os lutadores têm os mesmos pontos: ${cr.pontosAtr} de atributos e ${cr.pontosHab} de habilidades, distribuídos como você quiser (no máximo ${MAX_VALOR} em cada). Pontos que sobrarem são colocados sozinhos no que você tiver de mais forte.</p>
     <div class="campo"><div class="rot"><label>Nome</label></div><input data-cv="nome" value="${esc(f.nome)}" placeholder="Ex.: Akira, a Lâmina Rubra"></div>
     <div class="campo"><div class="rot"><label>Conceito / estilo de luta</label></div><input data-cv="conceito" value="${esc(f.conceito)}" placeholder="Ex.: samurai veloz que luta com duas espadas"></div>
+    <div class="foto-lutador">${f.foto ? `<img src="${esc(f.foto)}" alt="Foto do lutador">` : `<div class="sem-foto-form">📷</div>`}
+      <div><b>Foto do lutador</b> <span class="sub">(opcional; sem foto, a IA desenha pela aparência)</span>
+        <div class="foto-botoes"><button class="aba" data-a="fotoLutador">📷 ${f.foto ? "Trocar foto" : "Enviar foto"}</button>
+        ${f.foto ? `<button class="ia" data-a="descreverLutador" ${c.vendoFoto || E.trabalhando ? "disabled" : ""}>${c.vendoFoto ? "⏳ a IA está olhando..." : "👁️ Descrever com IA"}</button>
+          <button class="mini perigo" data-a="tirarFotoLutador" title="Tirar a foto">🗑️</button>` : ""}</div>
+        <p class="sub">🔓 Na sala online a foto passa por um canal público. Prefira desenhos ou imagens que não sejam de pessoas reais.</p></div></div>
     <div class="campo"><div class="rot"><label>Aparência (vira o retrato)</label></div><textarea data-cv="aparencia" rows="2">${esc(f.aparencia)}</textarea></div>
     <div class="campo"><div class="rot"><label>Personalidade e história</label></div><textarea data-cv="historia" rows="2">${esc(f.historia)}</textarea></div>
     <h4>Atributos · <span class="pts" id="pts-cv-atr">${textoPontos(cr.pontosAtr - gA)}</span></h4>
@@ -3257,7 +3368,7 @@ const A = {
     if (completo) { alert("Tudo já está preenchido. Apague algum campo (ou zere os pontos) para a IA preencher."); return; }
     if (E.convidado) {
       E.convidado.pedindoIa = true;
-      Sala.enviarAcao({ tipo: "sugerir", jogadorId: E.convidado.jogadorId, nome: E.convidado.nome, ficha: f });
+      Sala.enviarAcao({ tipo: "sugerir", jogadorId: E.convidado.jogadorId, nome: E.convidado.nome, ficha: { ...f, foto: undefined } });
       render();
       // se o anfitrião não responder, libera o botão de novo
       setTimeout(() => { if (E.convidado && E.convidado.pedindoIa) { E.convidado.pedindoIa = false; render(); } }, 90000);
@@ -3267,6 +3378,32 @@ const A = {
       const sug = await sugerirFichaLutador(m, f);
       juntarSugestao(f, sug);
     });
+  },
+  // 📷 Foto do lutador (fica no rascunho até clicar em Salvar)
+  fotoLutador() {
+    const f = rascunhoLutador();
+    if (!f) return;
+    escolherFoto(E.convidado ? 480 : 640, E.convidado ? FOTO_LETRAS_SALA : Infinity, url => { f.foto = url; f.fotoMudou = true; render(); });
+  },
+  tirarFotoLutador() {
+    const f = rascunhoLutador();
+    if (!f) return;
+    f.foto = ""; f.fotoMudou = true;
+    render();
+  },
+  descreverLutador() {
+    const m = mundo(), f = rascunhoLutador(), c = E.convidado;
+    if (!m || !f || !ehFoto(f.foto)) return;
+    if (String(f.aparencia || "").trim() && !confirm("A IA vai trocar o texto da Aparência pelo que ela vir na foto. Continuar?")) return;
+    if (!Api.podeVerFoto()) {
+      if (!c) { alert(SEM_GEMINI); return; }
+      c.vendoFoto = f; // sem chave aqui: pede para a IA do anfitrião
+      Sala.enviarAcao({ tipo: "descrever", jogadorId: c.jogadorId, nome: c.nome, foto: f.foto });
+      render();
+      setTimeout(() => { if (E.convidado === c && c.vendoFoto === f) { c.vendoFoto = null; render(); alert("O anfitrião não respondeu. Tente de novo."); } }, 90000);
+      return;
+    }
+    return comIa(null, "a IA está olhando a foto", async () => { f.aparencia = await aparenciaDaFoto(m, f.foto); });
   },
   // ✅ Convidado: marca / desmarca "pronto" na sala de espera
   pronto() {
@@ -3322,7 +3459,8 @@ const A = {
     if (gastosAtr(m, f) > cr.pontosAtr || gastosHab(m, f) > cr.pontosHab) { alert("Passou do limite de pontos. Tire alguns antes de salvar."); return; }
     if (E.convidado) {
       const c = E.convidado;
-      Sala.enviarAcao({ tipo: "lutador", jogadorId: c.jogadorId, nome: c.nome, pcId: c.editando !== "novo" ? c.editando : null, ficha: f });
+      Sala.enviarAcao({ tipo: "lutador", jogadorId: c.jogadorId, nome: c.nome, pcId: c.editando !== "novo" ? c.editando : null,
+        ficha: { ...f, foto: f.fotoMudou ? f.foto : undefined } }); // a foto só vai se mudou
       c.editando = null;
       Efeitos.aviso("⚔️ Lutador enviado!");
       render();
@@ -3335,6 +3473,7 @@ const A = {
     Object.assign(p, { nome: f.nome.trim().slice(0, 40), conceito: f.conceito || "", aparencia: f.aparencia || "", historia: f.historia || "" });
     m.atributos.forEach(a => (p.atributos[a.id] = Number(f.atributos[a.id]) || 1));
     m.habilidades.forEach(h => (p.habilidades[h.id] = Number(f.habilidades[h.id]) || 0));
+    if (f.fotoMudou) aplicarFoto(p, f.foto);
     equilibrarFicha(m, p);
     p.morto = false;
     if (eraNovo && E.sala) escolhas(m)[HOST] = p.id; // quem cria já fica com ele selecionado
@@ -3567,11 +3706,35 @@ ${cfg.formato}`;
     const obj = m[d.lista][+d.i];
     const desc = [obj.aparencia, obj.papel || obj.conceito].filter(Boolean).join(". ");
     if (!desc) { alert("Escreva primeiro a aparência (ou o papel/conceito) para a IA saber o que desenhar."); return; }
+    if (obj.fotoEnviada && !confirm("O desenho da IA vai ficar no lugar da foto que você enviou. Continuar?")) return;
     return comIa(btn, "desenhando", async () => {
       const prompt = await promptRetrato(m, obj);
       obj.retrato = await Api.imagem(prompt, { formato: "Portrait", rotulo: `🖼️ Retrato: ${obj.nome || "personagem"}` });
       obj.retratoPrompt = prompt;
+      delete obj.fotoEnviada;
     });
+  },
+
+  // 📷 Usa uma imagem da pessoa como retrato (fica guardada só neste navegador)
+  enviarFoto(d) {
+    const m = mundo(), obj = m && m[d.lista] && m[d.lista][+d.i];
+    if (!obj) return;
+    escolherFoto(640, Infinity, url => {
+      const antes = { retrato: obj.retrato, retratoPrompt: obj.retratoPrompt, fotoEnviada: obj.fotoEnviada, visual: obj.visual };
+      aplicarFoto(obj, url);
+      if (!Dados.salvar()) { Object.assign(obj, antes); Dados.salvar(); render(); return; } // não coube: volta como estava
+      render();
+      if (Api.podeVerFoto() && !String(obj.aparencia || "").trim() && !E.trabalhando
+        && confirm("Foto salva! Quer que a IA olhe a foto e escreva a Aparência?\n\n(A foto é enviada para o Gemini, do Google.)")) A.descreverFoto(d);
+    });
+  },
+  // 👁️ A IA olha o retrato e escreve o campo Aparência
+  descreverFoto(d, btn) {
+    const m = mundo(), obj = m && m[d.lista] && m[d.lista][+d.i];
+    if (!obj || !ehFoto(obj.retrato)) return;
+    if (!Api.podeVerFoto()) { alert(SEM_GEMINI); return; }
+    if (String(obj.aparencia || "").trim() && !confirm("A IA vai trocar o texto da Aparência pelo que ela vir na foto. Continuar?")) return;
+    return comIa(btn, "olhando a foto", async () => { obj.aparencia = await aparenciaDaFoto(m, obj.retrato); });
   },
 
   sugerirPersonagem(d, btn) {
@@ -3876,7 +4039,7 @@ Regras:
     const m = mundo();
     const alvo = d.msg ? m.sessao.mensagens.find(x => x.id === d.msg) : m[d.lista] && m[d.lista][+d.i];
     if (!alvo || !confirm("Excluir esta imagem?")) return;
-    if (d.msg) delete alvo.imagem; else alvo.retrato = "";
+    if (d.msg) delete alvo.imagem; else { alvo.retrato = ""; delete alvo.fotoEnviada; }
     Dados.salvar();
     render();
   },
@@ -3903,6 +4066,7 @@ Regras:
     $("#dlgPromptTexto").value = prompt;
     $("#dlgPromptAviso").textContent = prompt
       ? "Este é o prompt que foi enviado. Os geradores de imagem entendem melhor em inglês."
+      : alvo.obj.fotoEnviada ? "Esta é uma foto que você enviou. Se escrever um prompt aqui (de preferência em inglês), a IA faz um desenho novo no lugar dela."
       : "Esta imagem foi criada antes de o jogo guardar os prompts. Escreva um prompt (de preferência em inglês) para gerar uma nova.";
     $("#dlgPrompt").showModal();
   },
@@ -4087,6 +4251,7 @@ $("#dlgPromptGerar").addEventListener("click", () => {
     const url = await Api.imagem(prompt, { formato: alvo.formato, rotulo: "✏️ Refazendo a imagem" });
     alvo.obj[alvo.campoImg] = url;      // só troca a imagem quando a nova chega
     alvo.obj[alvo.campoPrompt] = prompt;
+    if (alvo.campoImg === "retrato") delete alvo.obj.fotoEnviada;
   });
 });
 
@@ -4346,6 +4511,15 @@ Sala.aoAviso(d => {
     render();
     return;
   }
+  // 👁️ A IA do anfitrião olhou a foto deste convidado
+  if (d.aparencia || d.erroFoto) {
+    const c = E.convidado, f = c.vendoFoto;
+    c.vendoFoto = null;
+    if (d.aparencia && f) f.aparencia = corta(String(d.aparencia), 600);
+    render();
+    if (d.erroFoto) alert(d.erroFoto);
+    return;
+  }
   if (!d.texto) return;
   if (E.trabalhando && /^enviando/.test(E.trabalhando)) { E.trabalhando = false; render(); } // o anfitrião respondeu
   if (/^✅/.test(d.texto)) Efeitos.aviso(d.texto.slice(0, 40)); else alert(d.texto);
@@ -4353,6 +4527,15 @@ Sala.aoAviso(d => {
 // 🎨 Barra de progresso das imagens também para os convidados
 Api.aoImagem(ev => { if (E.sala) Sala.publicarImg(ev); });
 Sala.aoImg(ev => { if (E.convidado && window.ProgressoImg && ev) window.ProgressoImg.receber({ ...ev, id: "h" + ev.id }); });
+// 📷 Convidado: chegou a foto de um lutador
+Sala.aoFoto((id, d) => {
+  const c = E.convidado;
+  if (!c || !d || !ehFoto(d.url)) return;
+  (c.fotos = c.fotos || {})[id] = d.url;
+  c.pediuFotos = 0;
+  porFotos(c);
+  if (c.mundo && !c.animando && !document.hidden) render();
+});
 // Fechou a aba com a sala aberta: avisa os convidados
 window.addEventListener("beforeunload", () => { if (E.sala) Sala.sair(); });
 
