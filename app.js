@@ -4358,7 +4358,7 @@ window.addEventListener("beforeunload", () => { if (E.sala) Sala.sair(); });
 
 Api.conectar((status, detalhe) => {
   const el = $("#conexao");
-  el.textContent = { conectado: "🟢 conectado", desconectado: "🔴 desconectado", erro: "🔴 erro" }[status] + (detalhe ? ": " + detalhe : "");
+  el.textContent = { conectado: "🟢 conectado", desconectado: "🔴 desconectado", reconectando: "🟡 reconectando...", erro: "🔴 erro" }[status] + (detalhe ? ": " + detalhe : "");
   el.className = "pilula " + (status === "conectado" ? "ok" : "erro");
 });
 render();

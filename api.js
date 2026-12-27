@@ -47,14 +47,14 @@ const Api = (() => {
   }
 
   function conectar(aoMudarStatus) {
-    cliente = mqtt.connect(BROKER, { reconnectPeriod: 3000 });
+    cliente = mqtt.connect(BROKER, { reconnectPeriod: 2000, connectTimeout: 10000 }); // (travou? desiste em 10 s e tenta de novo)
     cliente.on("connect", () => {
       cliente.subscribe(RES, err => {
         conectado = !err;
         aoMudarStatus(conectado ? "conectado" : "erro", err && err.message);
       });
     });
-    cliente.on("offline", () => { conectado = false; aoMudarStatus("desconectado"); });
+    cliente.on("close", () => { conectado = false; aoMudarStatus("reconectando"); });
     cliente.on("error", e => aoMudarStatus("erro", e.message));
     cliente.on("message", (_topico, buf) => {
       let e;
@@ -84,9 +84,24 @@ const Api = (() => {
     return ids.size;
   }
 
-  function enviarBruto(pedido, tratarEvento, timeoutMs) {
+  // O canal caiu ou ainda está conectando: espera até 25 s em vez de dar erro na hora
+  async function esperarConexao() {
+    if (conectado) return;
+    const t0 = Date.now();
+    aviso("Conectando ao canal da IA...");
+    try {
+      while (!conectado) {
+        if (Date.now() - t0 > 25000) {
+          throw new Error("Não consegui entrar no canal da IA (broker.emqx.io). Recarregue a página. Se continuar, espere alguns minutos ou veja se o antivírus, uma VPN ou uma extensão está bloqueando.");
+        }
+        await espera(300);
+      }
+    } finally { aviso(""); }
+  }
+
+  async function enviarBruto(pedido, tratarEvento, timeoutMs) {
+    await esperarConexao();
     return new Promise((resolve, reject) => {
-      if (!conectado) return reject(new Error("Sem conexão com o canal da API. Verifique sua internet."));
       const id = crypto.randomUUID();
       const timer = setTimeout(() => {
         // Cancela o pedido na API para ele não continuar "ocupando" a nossa vez
